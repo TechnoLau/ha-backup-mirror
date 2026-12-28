@@ -50,8 +50,9 @@ class PackagingTests(unittest.TestCase):
                 self.assertIn(field, fields, f"{language}: missing destination translation for {field}")
 
     def test_dockerfile_has_required_labels_and_base(self) -> None:
+        config = yaml.safe_load((ADDON / "config.yaml").read_text(encoding="utf-8"))
         dockerfile = (ADDON / "Dockerfile").read_text(encoding="utf-8")
-        self.assertIn('io.hass.version="0.1.0"', dockerfile)
+        self.assertIn(f'io.hass.version="{config["version"]}"', dockerfile)
         self.assertIn('io.hass.type="app"', dockerfile)
         self.assertIn('io.hass.arch="aarch64|amd64"', dockerfile)
         self.assertIn("ghcr.io/home-assistant/base:3.23", dockerfile)

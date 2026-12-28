@@ -30,8 +30,8 @@ Backups erstellt und keine lokalen Backups gelöscht.
   (1 Minute, 2, 4, … bis maximal 1 Stunde).
 - Zugangsdaten werden nicht benötigt, um auf die Backup-API zuzugreifen: Das
   Add-on nutzt den von Home Assistant bereitgestellten Supervisor-Token.
-- Keine Weboberfläche und keine Ports. Konfiguration und Logs laufen über die
-  normale Add-on-Ansicht.
+- Keine Zugangsdaten für die Backup-API nötig; die Konfiguration läuft über
+  die normale Add-on-Ansicht, der Test-Button über ein Ingress-Panel.
 
 ## 2. Voraussetzungen
 
@@ -86,6 +86,24 @@ hassio_role: backup
 Damit darf es ausschließlich die Backup-API des Supervisors lesen und
 Backups herunterladen. Es werden keine Home-Assistant-Benutzerdaten oder
 Long-Lived-Tokens benötigt.
+
+## 3.1 Manueller Test-Button
+
+Das Add-on hat eine kleine Weboberfläche (Ingress-Panel **Backup Mirror** in
+der linken Seitenleiste bzw. Button **Öffnen** auf der Add-on-Seite):
+
+- **Neuestes Backup jetzt spiegeln** – startet sofort den Upload des neuesten
+  Backups auf alle konfigurierten Ziele und überspringt die Wartezeit.
+- **Jetzt spiegeln** in einer Tabellenzeile – spiegelt genau dieses Backup
+  sofort, auch wenn es bei der Erstinstallation als „alt“ eingestuft und
+  ignoriert wurde.
+- Die Tabelle zeigt Datum, Größe und den Status pro Ziel
+  (gespiegelt / ausstehend / Fehler) und aktualisiert sich alle 4 Sekunden.
+
+Der Button funktioniert nur, wenn mindestens ein Ziel konfiguriert ist;
+sonst erscheint ein Hinweis. Der manuelle Start wird wie ein normaler Upload
+behandelt: Fehlschläge werden mit Backoff wiederholt, und die Aufbewahrung
+(`keep_last`) gilt danach ebenfalls.
 
 ## 4. Konfiguration
 

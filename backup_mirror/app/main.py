@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import queue
 import signal
 import sys
 import threading
@@ -15,9 +16,10 @@ from mirror.errors import BackupMirrorError, ConfigError, SupervisorError
 from mirror.service import MirrorService
 from mirror.state import StateDB
 from mirror.supervisor import SupervisorClient
+from mirror.webui import ControlServer
 
 _LOGGER = logging.getLogger("backup_mirror")
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 
 def _configure_logging(level_name: str = "info") -> None:
@@ -50,6 +52,8 @@ def build_service(
     *,
     data_dir: Path,
     should_stop: threading.Event,
+    commands: queue.Queue[str | None] | None = None,
+    wake: threading.Event | None = None,
 ) -> tuple[MirrorService, StateDB, list]:
     state = StateDB(data_dir / "backup_mirror.sqlite3")
     destinations = make_destinations(config)
@@ -61,6 +65,8 @@ def build_service(
         state=state,
         work_dir=data_dir / "tmp",
         should_stop=should_stop.is_set,
+        commands=commands,
+        wake=wake,
     )
     return service, state, destinations
 
@@ -80,9 +86,12 @@ def main() -> int:
     _LOGGER.info("Home Assistant Backup Mirror %s", VERSION)
 
     stop_event = threading.Event()
+    commands: queue.Queue[str | None] = queue.Queue()
+    wake = threading.Event()
 
     def _request_stop(signum: int, _frame: object) -> None:
         _LOGGER.info("Signal %s empfangen; beende laufende Arbeiten ...", signum)
+        wake.set()
         stop_event.set()
 
     signal.signal(signal.SIGTERM, _request_stop)
@@ -90,12 +99,18 @@ def main() -> int:
 
     state: StateDB | None = None
     destinations: list = []
+    ui: ControlServer | None = None
     try:
         service, state, destinations = build_service(
             config,
             data_dir=data_dir,
             should_stop=stop_event,
+            commands=commands,
+            wake=wake,
         )
+        ui_port = int(os.environ.get("BACKUP_MIRROR_UI_PORT", "8099"))
+        ui = ControlServer(service, port=ui_port)
+        ui.start()
         _cleanup_work_dir(data_dir / "tmp")
         service.run()
         return 0
@@ -108,6 +123,11 @@ def main() -> int:
     except KeyboardInterrupt:
         return 0
     finally:
+        if ui is not None:
+            try:
+                ui.close()
+            except Exception:  # noqa: BLE001
+                pass
         for destination in destinations:
             try:
                 destination.close()

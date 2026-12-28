@@ -194,6 +194,28 @@ class StateDB:
                 (fmt_utc(now), slug),
             )
 
+    def make_due(self, slug: str, now: datetime) -> None:
+        """Manually schedule a backup immediately, even if it was ignored or in backoff."""
+
+        with self._transaction() as conn:
+            conn.execute(
+                "UPDATE backups SET eligible = 1, due_at = ? WHERE slug = ?",
+                (fmt_utc(now), slug),
+            )
+            conn.execute(
+                "UPDATE deliveries SET next_attempt_at = ? WHERE slug = ? AND status = 'pending'",
+                (fmt_utc(now), slug),
+            )
+
+    def deliveries_for_slug(self, slug: str) -> list[sqlite3.Row]:
+        with self._lock:
+            return list(
+                self._conn.execute(
+                    "SELECT * FROM deliveries WHERE slug = ? ORDER BY destination_name ASC",
+                    (slug,),
+                ).fetchall()
+            )
+
     def set_sha256(self, slug: str, sha256: str) -> None:
         with self._transaction() as conn:
             conn.execute("UPDATE backups SET sha256 = ? WHERE slug = ?", (sha256, slug))

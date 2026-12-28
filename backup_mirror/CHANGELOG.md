@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0
+
+- Manueller Test-Button über die eigene Weboberfläche (Ingress-Panel):
+  neuestes Backup oder ein bestimmtes Backup sofort spiegeln, Wartezeit
+  überspringen
+- Status der Spiegelung pro Backup und Ziel in der Weboberfläche sichtbar
+
 ## 0.1.0
 
 - Erste Version

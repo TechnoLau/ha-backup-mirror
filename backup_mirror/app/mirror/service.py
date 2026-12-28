@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 import json
+import queue
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta
@@ -38,6 +40,8 @@ class MirrorService:
         work_dir: Path,
         *,
         should_stop: Callable[[], bool] | None = None,
+        commands: queue.Queue[str | None] | None = None,
+        wake: threading.Event | None = None,
     ) -> None:
         self.config = config
         self.source = source
@@ -46,7 +50,18 @@ class MirrorService:
         self.work_dir = Path(work_dir)
         self.work_dir.mkdir(parents=True, exist_ok=True)
         self.should_stop = should_stop or (lambda: False)
+        self.commands = commands
+        self.wake = wake
         self._latest: dict[str, BackupInfo] = {}
+
+    def enqueue_manual(self, slug: str | None = None) -> None:
+        """Queue an immediate mirror request (used by the manual test button)."""
+
+        if self.commands is None:
+            return
+        self.commands.put(slug)
+        if self.wake is not None:
+            self.wake.set()
 
     # ------------------------------------------------------------------
     # discovery / scheduling
@@ -354,33 +369,89 @@ class MirrorService:
 
         while not self.should_stop():
             try:
-                now = utcnow()
-                backups = self.source.list_backups()
-                self.sync_backup_list(backups, now)
-            except SupervisorError as err:
-                _LOGGER.warning("Backup-Liste konnte nicht geladen werden: %s", err)
-                self._sleep(self.config.poll_seconds)
-                continue
-            except Exception:  # noqa: BLE001
-                _LOGGER.exception("Unerwarteter Fehler beim Abgleich der Backup-Liste.")
-                self._sleep(self.config.poll_seconds)
-                continue
-
-            handled_any = False
-            try:
-                while not self.should_stop():
-                    handled = self.process_next_due(utcnow())
-                    if not handled:
-                        break
-                    handled_any = True
+                handled_any = self.run_once()
             except ShutdownRequested:
                 break
-            except Exception:  # noqa: BLE001
-                _LOGGER.exception("Unerwarteter Fehler beim Spiegeln eines Backups.")
             if not handled_any and not self.should_stop():
                 self._sleep(self.config.poll_seconds)
+
+    def run_once(self) -> bool:
+        """One poll cycle: sync backup list, handle manual requests, mirror due backups.
+
+        Returns True if at least one backup was processed.
+        """
+
+        try:
+            now = utcnow()
+            backups = self.source.list_backups()
+            self.sync_backup_list(backups, now)
+        except SupervisorError as err:
+            _LOGGER.warning("Backup-Liste konnte nicht geladen werden: %s", err)
+            return False
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Unerwarteter Fehler beim Abgleich der Backup-Liste.")
+            return False
+
+        try:
+            self._drain_manual_commands(backups)
+        except ShutdownRequested:
+            raise
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Fehler bei manueller Spiegelung.")
+
+        handled_any = False
+        try:
+            while not self.should_stop():
+                handled = self.process_next_due(utcnow())
+                if not handled:
+                    break
+                handled_any = True
+        except ShutdownRequested:
+            raise
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Unerwarteter Fehler beim Spiegeln eines Backups.")
+        return handled_any
+
+    def _drain_manual_commands(self, backups: list[BackupInfo]) -> None:
+        if self.commands is None:
+            return
+        by_slug = {info.slug: info for info in backups}
+        handled = False
+        while True:
+            try:
+                requested = self.commands.get_nowait()
+            except queue.Empty:
+                break
+            now = utcnow()
+            if requested is None:
+                if not backups:
+                    _LOGGER.warning("Manueller Test: Es gibt keine Backups zum Spiegeln.")
+                    continue
+                info = max(backups, key=lambda item: item.date)
+            else:
+                info = by_slug.get(requested)
+                if info is None:
+                    _LOGGER.warning("Manueller Test: Backup '%s' existiert nicht (mehr).", requested)
+                    continue
+            if self.state.get_backup(info.slug) is None:
+                self.state.create_backup(info, eligible=True, due_at=now, now=now)
+            else:
+                self.state.make_due(info.slug, now)
+            self.state.touch_backup(info, now)
+            self._ensure_deliveries(now)
+            _LOGGER.info(
+                "Manueller Test: Backup '%s' (%s) wird sofort gespiegelt (Wartezeit übersprungen).",
+                info.name,
+                info.slug,
+            )
+            handled = True
+        if handled:
+            self._latest = by_slug
 
     def _sleep(self, seconds: int) -> None:
         end = time.monotonic() + max(1, seconds)
         while time.monotonic() < end and not self.should_stop():
-            time.sleep(min(0.5, max(0.0, end - time.monotonic())))
+            if self.wake is not None and self.wake.is_set():
+                self.wake.clear()
+                return
+            time.sleep(min(0.25, max(0.0, end - time.monotonic())))
