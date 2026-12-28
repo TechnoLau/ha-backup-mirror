@@ -424,10 +424,6 @@ eine einzelne `.tar`-Datei.
 - Wird `sync_existing` später von `false` auf `true` gestellt, werden die
   bisher ignorierten vorhandenen Backups nachgeholt.
 
-- Das Add-on hat keine eigene Aufbewahrungsanzahl (`keep_last`). Löscht Home
-  Assistant ein Backup, wird die gespiegelte Kopie auf den Zielen entfernt.
-- Lokale Backups in Home Assistant werden nicht gelöscht.
-
 ## 9. Fehlersuche
 
 | Symptom | Ursache / Lösung |
