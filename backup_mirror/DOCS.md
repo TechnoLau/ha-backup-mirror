@@ -112,9 +112,9 @@ Add-on-Seite):
   nicht rückgängig gemacht werden; Zielkopien bleiben bestehen und werden
   danach als „nur Zielkopie“ weiter angezeigt, sodass sie einzeln gelöscht
   werden können.
-- Die Tabelle zeigt Datum, Größe und den Status pro Ziel (gespiegelt /
-  ausstehend / Fehler / gelöscht) samt relativem Zielpfad und aktualisiert
-  sich alle 4 Sekunden.
+- Die Tabelle zeigt bis zu 200 Backups (neueste zuerst) mit Datum, Größe und
+  dem Status pro Ziel (gespiegelt / ausstehend / Fehler / gelöscht) samt
+  relativem Zielpfad und aktualisiert sich alle 4 Sekunden.
 
 Der Test-Button funktioniert nur, wenn mindestens ein Ziel konfiguriert ist;
 sonst erscheint ein Hinweis. Der manuelle Start wird wie ein normaler Upload

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+
+- Weboberfläche listet bis zu 200 Backups, damit auch ältere Backups direkt
+  gelöscht werden können
+
 ## 0.3.1
 
 - Aufbewahrung aus der Weboberfläche wird in der Add-on-Datenbank gespeichert

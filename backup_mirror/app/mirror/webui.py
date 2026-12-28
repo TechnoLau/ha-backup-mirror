@@ -14,7 +14,7 @@ from .errors import SupervisorError
 
 _LOGGER = logging.getLogger(__name__)
 
-MAX_ITEMS = 30
+MAX_ITEMS = 200
 
 PAGE = """<!doctype html>
 <html lang="de">

@@ -97,7 +97,9 @@ class MirrorService:
             return config_value
         if base != str(config_value):
             # The configuration was edited since the UI value was saved;
-            # the explicit configuration value wins.
+            # the explicit configuration value wins. Clear the stale override.
+            self.state.set_meta("keep_last_override", "")
+            self.state.set_meta("keep_last_base", "")
             return config_value
         try:
             value = int(override)

@@ -1,5 +1,5 @@
 name: "Backup Mirror"
-version: "0.3.1"
+version: "0.3.2"
 slug: "backup_mirror"
 description: >-
   Kopiert fertige Home-Assistant-Backups automatisch 20 Minuten nach dem Backup
