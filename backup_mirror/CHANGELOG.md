@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- Aufbewahrung aus der Weboberfläche wird in der Add-on-Datenbank gespeichert
+  und bleibt über Neustarts erhalten
+- Weboberfläche blendet Kopien von nicht mehr konfigurierten Zielen aus
+- Feinschliff der Lösch- und Aufbewahrungs-Ansicht
+
 ## 0.3.0
 
 - WebDAV schreibt standardmäßig direkt in den Ordner der WebDAV-URL; der

@@ -89,19 +89,6 @@ class SupervisorClientTests(unittest.TestCase):
         # Deleting an already missing backup is treated as success.
         self.client.delete_backup("abc123")
 
-    def test_reads_and_updates_self_options(self) -> None:
-        self.server.state.options = {
-            "keep_last": 10,
-            "destinations": [{"name": "cloud", "password": "secret"}],
-        }
-        info = self.client.get_self_info()
-        self.assertEqual(info["options"]["keep_last"], 10)
-        updated = dict(info["options"])
-        updated["keep_last"] = 7
-        self.client.update_self_options(updated)
-        self.assertEqual(self.server.state.options["keep_last"], 7)
-        self.assertEqual(self.server.state.options["destinations"][0]["password"], "secret")
-
     def test_missing_token_is_rejected(self) -> None:
         with self.assertRaises(SupervisorError):
             SupervisorClient(base_url=self.server.root_url, token="")

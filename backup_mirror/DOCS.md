@@ -102,8 +102,10 @@ Add-on-Seite):
   sofort, auch wenn es bei der Erstinstallation als „alt“ eingestuft und
   ignoriert wurde, oder lädt es erneut hoch.
 - **Aufbewahrung:** Anzahl der Backups pro Ziel, die behalten werden, direkt
-  in der Weboberfläche ändern. Der Wert wird in der Add-on-Konfiguration
-  gespeichert (`keep_last`) und beim nächsten Durchlauf angewendet.
+  in der Weboberfläche ändern. Der Wert wird in der Add-on-Datenbank gespeichert
+  und überlebt Neustarts; `keep_last` in der Add-on-Konfiguration ist der
+  Startwert. Wird die Konfiguration später geändert, gilt wieder der dort
+  eingetragene Wert.
 - **Ziel löschen** bei einem Backup – löscht nur die Kopie auf dem jeweiligen
   Ziel. Die lokale Home-Assistant-Sicherung bleibt erhalten.
 - **HA-Backup löschen** – löscht das Backup in Home Assistant selbst. Das kann

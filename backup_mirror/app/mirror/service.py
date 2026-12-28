@@ -62,7 +62,7 @@ class MirrorService:
         self.should_stop = should_stop or (lambda: False)
         self.commands = commands
         self.wake = wake
-        self.keep_last = config.keep_last
+        self.keep_last = self._initial_keep_last(config.keep_last)
         self._retention_dirty = False
         self._latest: dict[str, BackupInfo] = {}
 
@@ -88,39 +88,30 @@ class MirrorService:
         if self.wake is not None:
             self.wake.set()
 
+    def _initial_keep_last(self, config_value: int) -> int:
+        """Use the UI override unless the add-on config value itself changed."""
+
+        override = self.state.get_meta("keep_last_override")
+        base = self.state.get_meta("keep_last_base")
+        if override is None or base is None:
+            return config_value
+        if base != str(config_value):
+            # The configuration was edited since the UI value was saved;
+            # the explicit configuration value wins.
+            return config_value
+        try:
+            value = int(override)
+        except ValueError:
+            return config_value
+        return value if 0 <= value <= 1000 else config_value
+
     def set_keep_last(self, value: int) -> None:
-        """Persist a new retention count in the add-on options and apply it soon."""
+        """Persist a new retention count in the add-on state and apply it soon."""
 
         if value < 0 or value > 1000:
             raise ValueError("keep_last must be between 0 and 1000")
-        info = self.source.get_self_info()
-        options = info.get("options")
-        if not isinstance(options, dict):
-            raise SupervisorError("Add-on-Konfiguration konnte nicht gelesen werden.")
-
-        # Refuse to write back a redacted options object: that would wipe
-        # destination credentials. Self info should be complete, but this guard
-        # makes an unexpected Supervisor change harmless.
-        raw_destinations = options.get("destinations")
-        if isinstance(raw_destinations, list):
-            by_name = {
-                raw.get("name"): raw for raw in raw_destinations if isinstance(raw, dict)
-            }
-            for configured in self.config.destinations:
-                saved = by_name.get(configured.name)
-                if not isinstance(saved, dict):
-                    continue
-                for key in ("password", "client_secret", "refresh_token"):
-                    original = getattr(configured, key, "")
-                    if original and not saved.get(key):
-                        raise SupervisorError(
-                            "Add-on-Konfiguration wurde aus Sicherheitsgründen nicht geändert: "
-                            "Der Supervisor hat Zugangsdaten nicht vollständig zurückgeliefert."
-                        )
-
-        updated = dict(options)
-        updated["keep_last"] = value
-        self.source.update_self_options(updated)
+        self.state.set_meta("keep_last_override", str(value))
+        self.state.set_meta("keep_last_base", str(self.config.keep_last))
         self.keep_last = value
         self._retention_dirty = True
         if self.wake is not None:

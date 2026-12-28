@@ -210,10 +210,12 @@ def _remote_path(remote_ref_text: str | None) -> str | None:
     return str(value) if value else None
 
 
-def _delivery_state(delivery: Any) -> dict[str, Any]:
+def _delivery_state(delivery: Any, destination_names: dict[str, str]) -> dict[str, Any]:
     return {
         "key": delivery["destination_key"],
-        "destination": delivery["destination_name"],
+        "destination": destination_names.get(
+            delivery["destination_key"], delivery["destination_name"]
+        ),
         "status": delivery["status"],
         "error": delivery["last_error"],
         "uploaded_at": delivery["uploaded_at"],
@@ -235,10 +237,19 @@ def build_state(service: Any) -> dict[str, Any]:
 
     source_slugs = {info.slug for info in backups}
     items: dict[str, dict[str, Any]] = {}
+    destination_names = {dest.key: dest.name for dest in service.destinations.values()}
+    configured_keys = set(destination_names)
+
+    def configured_deliveries(slug: str) -> list[Any]:
+        return [
+            delivery
+            for delivery in service.state.deliveries_for_slug(slug)
+            if delivery["destination_key"] in configured_keys
+        ]
 
     for info in backups:
         row = service.state.get_backup(info.slug)
-        deliveries = service.state.deliveries_for_slug(info.slug) if row is not None else []
+        deliveries = configured_deliveries(info.slug) if row is not None else []
         items[info.slug] = {
             "slug": info.slug,
             "name": info.name,
@@ -248,7 +259,7 @@ def build_state(service: Any) -> dict[str, Any]:
             "eligible": bool(row["eligible"]) if row is not None else False,
             "due_at": row["due_at"] if row is not None else None,
             "source_missing": False,
-            "deliveries": [_delivery_state(d) for d in deliveries],
+            "deliveries": [_delivery_state(d, destination_names) for d in deliveries],
         }
 
     # Keep remote copies that no longer have a local Home Assistant backup
@@ -257,7 +268,7 @@ def build_state(service: Any) -> dict[str, Any]:
         slug = row["slug"]
         if slug in source_slugs:
             continue
-        deliveries = service.state.deliveries_for_slug(slug)
+        deliveries = configured_deliveries(slug)
         if not any(
             d["status"] == "success" and not d["pruned_at"] for d in deliveries
         ):
@@ -271,7 +282,7 @@ def build_state(service: Any) -> dict[str, Any]:
             "eligible": False,
             "due_at": None,
             "source_missing": True,
-            "deliveries": [_delivery_state(d) for d in deliveries],
+            "deliveries": [_delivery_state(d, destination_names) for d in deliveries],
         }
 
     ordered = sorted(items.values(), key=lambda item: item["date"], reverse=True)

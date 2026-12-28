@@ -50,11 +50,9 @@ class FakeDestination(Destination):
 
 
 class FakeSource:
-    def __init__(self, backups: list[BackupInfo], options: dict | None = None) -> None:
+    def __init__(self, backups: list[BackupInfo]) -> None:
         self.backups = list(backups)
-        self.options = options or {}
         self.deleted_backups: list[str] = []
-        self.updated_options: list[dict] = []
 
     def list_backups(self) -> list[BackupInfo]:
         return list(self.backups)
@@ -72,13 +70,6 @@ class FakeSource:
     def delete_backup(self, slug: str) -> None:
         self.deleted_backups.append(slug)
         self.backups = [backup for backup in self.backups if backup.slug != slug]
-
-    def get_self_info(self) -> dict:
-        return {"options": dict(self.options)}
-
-    def update_self_options(self, options: dict) -> None:
-        self.options = dict(options)
-        self.updated_options.append(dict(options))
 
 
 class WebUITests(unittest.TestCase):
@@ -98,18 +89,7 @@ class WebUITests(unittest.TestCase):
         )
 
     def make_service(self, backups: list[BackupInfo], destinations: list[FakeDestination]) -> MirrorService:
-        option_destinations = [
-            {
-                "name": dest.config.name,
-                "type": dest.config.type,
-                "password": dest.config.password,
-            }
-            for dest in destinations
-        ]
-        self.source = FakeSource(
-            backups,
-            {"destinations": option_destinations, "keep_last": 10},
-        )
+        self.source = FakeSource(backups)
         config = AppConfig(
             destinations=tuple(dest.config for dest in destinations),
             delay_minutes=20,
@@ -292,7 +272,7 @@ class WebUITests(unittest.TestCase):
         state = session.get(base + "api/state", timeout=10).json()
         self.assertEqual(state["backups"], [])
 
-    def test_keep_last_can_be_saved_to_addon_options(self) -> None:
+    def test_keep_last_can_be_saved_and_survives_restart(self) -> None:
         dest = FakeDestination(self.dest_config)
         service = self.make_service([make_backup("one", 0)], [dest])
         base = self.start_server(service)
@@ -302,9 +282,10 @@ class WebUITests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["keep_last"], 5)
         self.assertEqual(service.keep_last, 5)
-        self.assertEqual(self.source.options["keep_last"], 5)
-        self.assertEqual(self.source.options["destinations"][0]["name"], "cloud")
-        self.assertEqual(self.source.updated_options[-1]["keep_last"], 5)
+        self.assertEqual(self.state.get_meta("keep_last_override"), "5")
+
+        restarted = self.make_service([make_backup("one", 0)], [dest])
+        self.assertEqual(restarted.keep_last, 5)
 
         response = session.post(base + "api/settings", json={"keep_last": 1001}, timeout=10)
         self.assertEqual(response.status_code, 400)
