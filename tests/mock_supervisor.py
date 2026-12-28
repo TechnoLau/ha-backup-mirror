@@ -14,6 +14,9 @@ class SupervisorState:
         self.downloads: dict[str, dict[str, bytes]] = {}
         self.requests: list[dict] = []
         self.token = "test-token"
+        self.options: dict = {}
+        self.options_updates: list[dict] = []
+        self.deleted: list[str] = []
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -54,6 +57,9 @@ class _Handler(BaseHTTPRequestHandler):
         if parsed.path == "/backups":
             self._send_json(200, {"backups": self.state.backups})
             return
+        if parsed.path == "/addons/self/info":
+            self._send_json(200, {"slug": "backup_mirror", "options": self.state.options})
+            return
         prefix = "/backups/"
         suffix = "/download"
         if parsed.path.startswith(prefix) and parsed.path.endswith(suffix):
@@ -68,6 +74,42 @@ class _Handler(BaseHTTPRequestHandler):
                 self._send_bytes(404, b"")
                 return
             self._send_bytes(200, body)
+            return
+        self._send_json(404, {"message": "Not found"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urlsplit(self.path)
+        raw = self.rfile.read(int(self.headers.get("Content-Length") or "0"))
+        if not self._authorized():
+            self._send_json(401, {"message": "Unauthorized"})
+            return
+        if parsed.path == "/addons/self/options":
+            payload = json.loads(raw.decode("utf-8") or "{}")
+            options = payload.get("options")
+            if not isinstance(options, dict):
+                self._send_json(400, {"message": "options missing"})
+                return
+            self.state.options = options
+            self.state.options_updates.append(options)
+            self._send_json(200, {})
+            return
+        self._send_json(404, {"message": "Not found"})
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        parsed = urlsplit(self.path)
+        if not self._authorized():
+            self._send_json(401, {"message": "Unauthorized"})
+            return
+        prefix = "/backups/"
+        if parsed.path.startswith(prefix):
+            slug = parsed.path[len(prefix) :]
+            if any(backup.get("slug") == slug for backup in self.state.backups):
+                self.state.backups = [b for b in self.state.backups if b.get("slug") != slug]
+                self.state.downloads.pop(slug, None)
+                self.state.deleted.append(slug)
+                self._send_json(200, {})
+                return
+            self._send_json(404, {"message": "Not found"})
             return
         self._send_json(404, {"message": "Not found"})
 

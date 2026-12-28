@@ -46,12 +46,16 @@ def normalize_webdav_base_url(value: str) -> str:
 
 
 def normalize_webdav_folder(value: str | None) -> str:
-    """Normalise a folder path relative to the WebDAV base URL."""
+    """Normalise an optional subfolder relative to the WebDAV base URL.
 
-    raw = (value or DEFAULT_FOLDER).replace("\\", "/").strip()
+    An empty value means: write directly into the folder addressed by the
+    WebDAV URL. Only Google Drive always gets its own "backups" folder.
+    """
+
+    raw = (value or "").replace("\\", "/").strip()
     parts = [part.strip() for part in raw.split("/") if part.strip()]
     if not parts:
-        return DEFAULT_FOLDER
+        return ""
     for part in parts:
         if part in (".", ".."):
             raise ConfigError("WebDAV-Ziel: Der Ordner darf keine '.', '..' oder '#' Segmente enthalten.")
@@ -88,7 +92,7 @@ class DestinationConfig:
     url: str = ""
     username: str = ""
     password: str = field(default="", repr=False)
-    folder: str = DEFAULT_FOLDER
+    folder: str = ""
     verify_tls: bool = True
     client_id: str = ""
     client_secret: str = field(default="", repr=False)
@@ -115,7 +119,11 @@ class DestinationConfig:
         """A description safe for logs (never contains credentials)."""
 
         if self.is_webdav:
-            return f"WebDAV '{self.name}' ({self.url}, Ordner '{self.folder}')"
+            if self.folder:
+                where = f", Unterordner '{self.folder}'"
+            else:
+                where = ", direkt im Ordner der WebDAV-URL"
+            return f"WebDAV '{self.name}' ({self.url}{where})"
         return f"Google Drive '{self.name}' (Ordner '{self.folder}')"
 
 

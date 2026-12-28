@@ -58,7 +58,7 @@ class ConfigTests(unittest.TestCase):
         webdav = config.destinations[0]
         self.assertEqual(webdav.type, "webdav")
         self.assertEqual(webdav.url, "https://cloud.example.com/")
-        self.assertEqual(webdav.folder, "backups")
+        self.assertEqual(webdav.folder, "")
         self.assertEqual(webdav.verify_tls, True)
 
         drive = config.destinations[1]
@@ -105,6 +105,11 @@ class ConfigTests(unittest.TestCase):
 
     def test_nested_webdav_folder(self) -> None:
         self.assertEqual(normalize_webdav_folder("/backups//home assistant/"), "backups/home assistant")
+
+    def test_webdav_default_is_url_folder_google_default_is_backups(self) -> None:
+        self.assertEqual(normalize_webdav_folder(None), "")
+        self.assertEqual(normalize_webdav_folder(""), "")
+        self.assertEqual(normalize_gdrive_folder(None), "backups")
 
     def test_sync_existing_and_log_level(self) -> None:
         data = self.base_data()

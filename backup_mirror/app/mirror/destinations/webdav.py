@@ -475,8 +475,13 @@ class WebDAVDestination(Destination):
         finally:
             response.close()
 
+    def _remote_path(self, *parts: str) -> str:
+        """Logical path including the optional configured subfolder."""
+
+        return "/".join(part for part in (self.config.folder, *parts) if part)
+
     def _file_ref(self, filename: str) -> dict[str, Any]:
-        return {"kind": "webdav_file", "path": f"{self.config.folder}/{filename}"}
+        return {"kind": "webdav_file", "path": self._remote_path(filename)}
 
     # ------------------------------------------------------------------
     # chunk folder fallback (plain WebDAV; no server-side concatenation)
@@ -571,7 +576,11 @@ class WebDAVDestination(Destination):
         return self._chunks_ref(stem)
 
     def _chunks_ref(self, stem: str) -> dict[str, Any]:
-        return {"kind": "webdav_chunks", "path": f"{self.config.folder}/{stem}", "directory": True}
+        return {
+            "kind": "webdav_chunks",
+            "path": self._remote_path(stem),
+            "directory": True,
+        }
 
     def _get_small(self, url: str) -> tuple[int, bytes]:
         response = self._request("GET", url, timeout=(15, 120))

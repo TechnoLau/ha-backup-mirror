@@ -187,6 +187,87 @@ class SupervisorClient:
 
         raise SupervisorError(f"Backup '{info.slug}' ist über keinen Speicherort abrufbar ({last_error}).")
 
+    def delete_backup(self, slug: str) -> None:
+        """Delete a backup from Home Assistant."""
+
+        try:
+            response = self._session.delete(
+                f"{self.base_url}/backups/{quote(slug, safe='')}",
+                headers=self._headers(),
+                timeout=(15, 120),
+            )
+        except requests.RequestException as err:
+            raise SupervisorError(f"Backup '{slug}' konnte nicht gelöscht werden: {type(err).__name__}") from err
+        try:
+            if response.status_code in (200, 202, 204, 404, 410):
+                return
+            if response.status_code in (401, 403):
+                raise SupervisorError(
+                    f"Supervisor verweigert das Löschen von Backup '{slug}' (HTTP {response.status_code})."
+                )
+            raise SupervisorError(
+                f"Backup '{slug}' konnte nicht gelöscht werden (HTTP {response.status_code})."
+            )
+        finally:
+            response.close()
+
+    def get_self_info(self) -> dict:
+        """Return this add-on's Supervisor info, including its complete options."""
+
+        try:
+            response = self._session.get(
+                f"{self.base_url}/addons/self/info",
+                headers=self._headers(),
+                timeout=(15, 60),
+            )
+        except requests.RequestException as err:
+            raise SupervisorError(f"Add-on-Info konnte nicht geladen werden: {type(err).__name__}") from err
+        try:
+            if response.status_code in (401, 403):
+                raise SupervisorError(
+                    f"Supervisor verweigert den Zugriff auf die eigene Add-on-Konfiguration (HTTP {response.status_code})."
+                )
+            if response.status_code != 200:
+                raise SupervisorError(
+                    f"Add-on-Info lieferte HTTP {response.status_code}."
+                )
+            try:
+                payload = response.json()
+            except ValueError as err:
+                raise SupervisorError("Add-on-Info lieferte kein gültiges JSON.") from err
+            if not isinstance(payload, dict):
+                raise SupervisorError("Add-on-Info hat ein unerwartetes Format.")
+            return payload
+        finally:
+            response.close()
+
+    def update_self_options(self, options: dict) -> None:
+        """Persist options for this add-on via the Supervisor."""
+
+        try:
+            response = self._session.post(
+                f"{self.base_url}/addons/self/options",
+                headers=self._headers(),
+                json={"options": options},
+                timeout=(15, 60),
+            )
+        except requests.RequestException as err:
+            raise SupervisorError(
+                f"Add-on-Konfiguration konnte nicht gespeichert werden: {type(err).__name__}"
+            ) from err
+        try:
+            if response.status_code in (200, 201, 204):
+                return
+            if response.status_code in (401, 403):
+                raise SupervisorError(
+                    f"Supervisor verweigert das Speichern der Add-on-Konfiguration (HTTP {response.status_code})."
+                )
+            raise SupervisorError(
+                f"Add-on-Konfiguration konnte nicht gespeichert werden (HTTP {response.status_code})."
+            )
+        finally:
+            response.close()
+
     @staticmethod
     def _stream_to_file(
         *,

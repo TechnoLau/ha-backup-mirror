@@ -17,7 +17,7 @@ LABEL \
   org.opencontainers.image.title="Home Assistant Backup Mirror" \
   org.opencontainers.image.description="Mirrors Home Assistant backups to WebDAV/OpenCloud and Google Drive in resumable chunks." \
   org.opencontainers.image.licenses="MIT" \
-  io.hass.version="0.2.0" \
+  io.hass.version="0.3.0" \
   io.hass.type="app" \
   io.hass.arch="aarch64|amd64"
 

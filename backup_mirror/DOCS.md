@@ -22,8 +22,10 @@ Backups erstellt und keine lokalen Backups gelöscht.
   - OpenCloud: TUS-Upload, eine einzelne `.tar`-Datei
   - Sonstige WebDAV-Server: Chunk-Ordner mit Manifest; ein
     Wiederherstellungs-Tool ist enthalten
-- Legt den Ordner `backups` automatisch an und verwendet einen bereits
-  vorhandenen Ordner weiter.
+- Bei WebDAV wird standardmäßig **direkt in den Ordner der angegebenen
+  WebDAV-URL** geschrieben. Ein Unterordner kann optional über `folder`
+  gesetzt werden. Bei Google Drive wird automatisch der Ordner `backups`
+  angelegt und wiederverwendet.
 - Optional: Behält pro Ziel nur die letzten N Kopien und löscht ältere
   **externe** Kopien. Lokale Home-Assistant-Backups bleiben unberührt.
 - Wiederholt fehlgeschlagene Uploads automatisch mit wachsendem Abstand
@@ -31,7 +33,8 @@ Backups erstellt und keine lokalen Backups gelöscht.
 - Zugangsdaten werden nicht benötigt, um auf die Backup-API zuzugreifen: Das
   Add-on nutzt den von Home Assistant bereitgestellten Supervisor-Token.
 - Keine Zugangsdaten für die Backup-API nötig; die Konfiguration läuft über
-  die normale Add-on-Ansicht, der Test-Button über ein Ingress-Panel.
+  die normale Add-on-Ansicht, Testen/Aufbewahrung/Löschen über ein
+  Ingress-Panel.
 
 ## 2. Voraussetzungen
 
@@ -83,24 +86,35 @@ hassio_api: true
 hassio_role: backup
 ```
 
-Damit darf es ausschließlich die Backup-API des Supervisors lesen und
-Backups herunterladen. Es werden keine Home-Assistant-Benutzerdaten oder
-Long-Lived-Tokens benötigt.
+Damit darf es Backups über die Backup-API des Supervisors lesen, herunterladen
+und löschen. Es werden keine Home-Assistant-Benutzerdaten oder Long-Lived-Tokens
+benötigt.
 
-## 3.1 Manueller Test-Button
+## 3.1 Weboberfläche: Testen, Aufbewahrung und Löschen
 
 Das Add-on hat eine kleine Weboberfläche (Ingress-Panel **Backup Mirror** in
-der linken Seitenleiste bzw. Button **Öffnen** auf der Add-on-Seite):
+der linken Seitenleiste, falls aktiviert, sonst Button **Öffnen** auf der
+Add-on-Seite):
 
 - **Neuestes Backup jetzt spiegeln** – startet sofort den Upload des neuesten
   Backups auf alle konfigurierten Ziele und überspringt die Wartezeit.
 - **Jetzt spiegeln** in einer Tabellenzeile – spiegelt genau dieses Backup
   sofort, auch wenn es bei der Erstinstallation als „alt“ eingestuft und
-  ignoriert wurde.
-- Die Tabelle zeigt Datum, Größe und den Status pro Ziel
-  (gespiegelt / ausstehend / Fehler) und aktualisiert sich alle 4 Sekunden.
+  ignoriert wurde, oder lädt es erneut hoch.
+- **Aufbewahrung:** Anzahl der Backups pro Ziel, die behalten werden, direkt
+  in der Weboberfläche ändern. Der Wert wird in der Add-on-Konfiguration
+  gespeichert (`keep_last`) und beim nächsten Durchlauf angewendet.
+- **Ziel löschen** bei einem Backup – löscht nur die Kopie auf dem jeweiligen
+  Ziel. Die lokale Home-Assistant-Sicherung bleibt erhalten.
+- **HA-Backup löschen** – löscht das Backup in Home Assistant selbst. Das kann
+  nicht rückgängig gemacht werden; Zielkopien bleiben bestehen und werden
+  danach als „nur Zielkopie“ weiter angezeigt, sodass sie einzeln gelöscht
+  werden können.
+- Die Tabelle zeigt Datum, Größe und den Status pro Ziel (gespiegelt /
+  ausstehend / Fehler / gelöscht) samt relativem Zielpfad und aktualisiert
+  sich alle 4 Sekunden.
 
-Der Button funktioniert nur, wenn mindestens ein Ziel konfiguriert ist;
+Der Test-Button funktioniert nur, wenn mindestens ein Ziel konfiguriert ist;
 sonst erscheint ein Hinweis. Der manuelle Start wird wie ein normaler Upload
 behandelt: Fehlschläge werden mit Backoff wiederholt, und die Aufbewahrung
 (`keep_last`) gilt danach ebenfalls.
@@ -117,7 +131,7 @@ Die Optionen im Überblick:
 | `delay_minutes` | `20` | Wartezeit nach Erkennung des fertigen Backups, bis der Upload beginnt. `0` = sofort. |
 | `poll_seconds` | `30` | Abstand, in dem die Backup-Liste beim Supervisor abgefragt wird. |
 | `chunk_size_mb` | `8` | Größe der Upload-Pakete in MiB. Für OpenCloud/TUS werden intern höchstens 8 MiB verwendet. |
-| `keep_last` | `10` | Pro Ziel werden die letzten N erfolgreich gespiegelten Backups behalten. `0` = alle behalten. |
+| `keep_last` | `10` | Pro Ziel werden die letzten N erfolgreich gespiegelten Backups behalten. `0` = alle behalten. Auch in der Weboberfläche einstellbar. |
 | `sync_existing` | `false` | `true`: Bereits vorhandene Backups werden (nach)gespiegelt. `false`: Nur neue Backups. |
 | `log_level` | `info` | `debug`, `info`, `warning` oder `error`. |
 
@@ -130,7 +144,7 @@ Die Optionen im Überblick:
 | `url` | ja | WebDAV-URL. Wenn nur der Host angegeben wird, probiert das Add-on typische Pfade. |
 | `username` | nein | WebDAV-Benutzername |
 | `password` | nein | Passwort oder App-Token (empfohlen) |
-| `folder` | nein | Zielordner relativ zur WebDAV-Basis, Standard `backups`. Verschachtelung wie `backups/homeassistant` ist möglich. |
+| `folder` | nein | Optionaler Unterordner relativ zur WebDAV-Basis. Leer/weggelassen = direkt in den Ordner der WebDAV-URL. Verschachtelung wie `backups/homeassistant` ist möglich. |
 | `verify_tls` | nein | Standard `true`. Bei selbstsigniertem Zertifikat vorsichtig auf `false` setzen. |
 
 ### Zieltyp Google Drive
@@ -153,7 +167,7 @@ destinations:
     url: "https://cloud.example.com/remote.php/dav/spaces/DEINE-SPACE-ID/"
     username: "laurens"
     password: "DEIN-APP-TOKEN"
-    folder: "backups"
+    # folder: "backups"   # optional; weglassen = direkt in den Ordner der URL
     verify_tls: true
 
 delay_minutes: 20
@@ -203,7 +217,6 @@ destinations:
     url: "https://cloud.example.com/remote.php/dav/spaces/DEINE-SPACE-ID/"
     username: "laurens"
     password: "APP-TOKEN"
-    folder: "backups"
 
   - name: google-drive
     type: gdrive
@@ -235,28 +248,28 @@ anderen Ziele weiter.
    OpenCloud findest du sie im Info-Panel (ggf. muss in den Kontoeinstellungen
    „Show WebDAV info in details view“ aktiviert werden).
 2. Einen App-Token/App-Passwort für das Add-on anlegen, falls möglich.
-3. Im Add-on ein Ziel vom Typ `webdav` eintragen. `folder` ist relativ zur
-   WebDAV-URL; standardmäßig wird der Ordner `backups` automatisch angelegt
-   bzw. wiederverwendet.
+3. Im Add-on ein Ziel vom Typ `webdav` eintragen. Die Backups landen direkt im
+   Ordner der WebDAV-URL. Ein Unterordner kann optional über `folder` gesetzt
+   werden; er wird automatisch angelegt bzw. wiederverwendet.
 4. Nach dem Speichern/Neustart die Add-on-Logs beobachten. Beim ersten Upload
    steht dort, ob TUS unterstützt wird.
 
 ### Übertragungsmodi
 
 - **OpenCloud mit TUS:** Das Add-on erkennt die TUS-Unterstützung und lädt
-  eine einzelne `backups/<datum>_<name>_<slug>.tar` hoch. Die Daten werden
-  trotzdem in mehreren kleinen PATCH-Anfragen übertragen. Bricht eine Anfrage
-  ab, fragt das Add-on den gespeicherten Offset ab und macht weiter.
+  eine einzelne `<datum>_<name>_<slug>.tar` direkt in den Zielordner (bzw.
+  optional in den `folder`-Unterordner) hoch. Die Daten werden trotzdem in
+  mehreren kleinen PATCH-Anfragen übertragen. Bricht eine Anfrage ab, fragt
+  das Add-on den gespeicherten Offset ab und macht weiter.
 - **Andere WebDAV-Server:** Können sie keine serverseitige Zusammenführung,
-  legt das Add-on pro Backup einen Ordner an:
+  legt das Add-on pro Backup einen Ordner direkt im Zielordner an:
 
   ```text
-  backups/
-    20260131-030000_Nachtbackup_abc123/
-      manifest.json
-      part-00000.bin
-      part-00001.bin
-      ...
+  20260131-030000_Nachtbackup_abc123/
+    manifest.json
+    part-00000.bin
+    part-00001.bin
+    ...
   ```
 
   Das Manifest enthält Größe, SHA-256, Chunk-Größen und Chunk-Prüfsummen.
@@ -363,6 +376,8 @@ python tools/restore_from_webdav.py \
   `WEBDAV_PASSWORD` gesetzt werden.
 - Bei selbstsigniertem TLS-Zertifikat `--insecure` ergänzen (nur für vertrauenswürdige
   Server verwenden).
+- Wenn die Backups direkt im Ordner der WebDAV-URL liegen (Standard), `--folder ""`
+  verwenden. Für einen konfigurierten Unterordner dessen Namen angeben.
 - Die Ausgabedatei wird nicht überschrieben, wenn sie bereits existiert.
 - Anschließend die erzeugte `.tar`-Datei wie oben in Home Assistant hochladen.
 
@@ -383,7 +398,20 @@ eine einzelne `.tar`-Datei.
 5. Nach einem erfolgreichen Upload wird die Retention angewendet: Pro Ziel
    werden die neuesten `keep_last` erfolgreich gespiegelten Backups behalten.
    Ältere, vom Add-on verwaltete Kopien auf diesem Ziel werden gelöscht.
+   Der Wert kann in der Weboberfläche geändert werden.
 6. Temporäre Dateien werden nach dem Durchlauf entfernt.
+
+### Manuell löschen in der Weboberfläche
+
+- **Ziel löschen** entfernt nur die jeweilige Kopie auf dem externen Ziel.
+  Das Home-Assistant-Backup bleibt erhalten. Die Kopie wird als „gelöscht“
+  markiert und zählt nicht mehr zur Aufbewahrung.
+- **HA-Backup löschen** entfernt das Backup in Home Assistant. Diese Aktion ist
+  endgültig. Bereits gespiegelte Zielkopien bleiben bestehen und erscheinen in
+  der Weboberfläche als „nur Zielkopie“, bis sie dort einzeln gelöscht werden.
+- **Jetzt spiegeln** setzt die Zielkopien des Backups auf „ausstehend“ und
+  lädt sie erneut hoch. Das ist praktisch zum Testen, nach einem manuellen
+  Löschen oder nach Änderungen am Zielordner.
 
 ### Erstinstallation und `sync_existing`
 
@@ -397,7 +425,8 @@ eine einzelne `.tar`-Datei.
 
 ### Retention
 
-- `keep_last` gilt **pro Ziel**.
+- `keep_last` gilt **pro Ziel** und kann in der Weboberfläche oder in der
+  Add-on-Konfiguration gesetzt werden.
 - Es zählt nur, was das Add-on erfolgreich gespiegelt und in seiner
   Zustandsdatenbank vermerkt hat.
 - Manuell auf dem Ziel abgelegte Dateien werden nicht angefasst.
@@ -428,7 +457,10 @@ temporär `log_level: debug` setzen.
 ## 10. Sicherheit und Grenzen
 
 - Das Add-on benötigt nur die Supervisor-Rolle `backup`; es erhält keinen
-  Zugriff auf Home-Assistant-Benutzerkonten.
+  Zugriff auf Home-Assistant-Benutzerkonten. Über die Supervisor-API darf es
+  Backups lesen, herunterladen und löschen.
+- Das Löschen eines HA-Backups in der Weboberfläche ist endgültig. Vorher
+  prüfen, ob eine Zielkopie vorhanden ist.
 - Zugangsdaten stehen in der Add-on-Konfiguration. Home Assistant speichert
   sie in `/data/options.json`. Die Home-Assistant-Instanz und ihre Backups
   entsprechend schützen.

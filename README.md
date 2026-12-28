@@ -3,15 +3,20 @@
 Spiegelt fertige Home-Assistant-Backups automatisch auf einen oder mehrere
 externe Speicherorte:
 
-- **WebDAV / OpenCloud / Nextcloud** – inklusive automatischer Erkennung
-  typischer WebDAV-Pfade und automatischem Anlegen des Ordners `backups`
+- **WebDAV / OpenCloud / Nextcloud** – schreibt standardmäßig direkt in den
+  Ordner der WebDAV-URL; ein optionaler Unterordner kann über `folder` gesetzt
+  werden. Typische WebDAV-Pfade werden automatisch erkannt.
 - **Google Drive** – legt automatisch den Ordner `backups` an und nutzt die
-  Drive-API mit wiederaufnehmbaren Uploads
+  Drive-API mit wiederaufnehmbaren Uploads.
 
 Die Übertragung erfolgt in kleinen Paketen (Standard: 8 MiB), damit
 Cloudflare- oder Reverse-Proxy-Limits für große Requests nicht greifen. Alte
 externe Kopien können nach einer konfigurierbaren Anzahl automatisch entfernt
-werden. Lokale Home-Assistant-Backups werden vom Add-on **nie** gelöscht.
+werden. Die automatische Aufräumung löscht nur externe Kopien; lokale Backups
+werden nur gelöscht, wenn du sie in der Weboberfläche ausdrücklich löschst.
+
+Die Weboberfläche (Ingress-Panel) erlaubt manuelles Spiegeln, Einstellen der
+Aufbewahrung und gezieltes Löschen von Zielkopien oder HA-Backups.
 
 Die ausführliche Anleitung steht in [DOCS.md](backup_mirror/DOCS.md).
 
@@ -59,6 +64,7 @@ Drive und prüfen unter anderem:
 - mehrere Ziele mit unabhängigen Wiederholungen
 - Chunk-Upload, TUS-Upload, Wiederaufnahme nach Fehlern
 - Retention (nur externe Kopien)
+- manuelles Spiegeln, Aufbewahrung und Löschen in der Weboberfläche
 - Wiederherstellung von Chunk-Backups
 
 ## Lizenz

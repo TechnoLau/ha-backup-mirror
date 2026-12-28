@@ -28,8 +28,9 @@ configuration:
       folder:
         name: Ordner
         description: >-
-          Zielordner. Bei WebDAV relativ zur WebDAV-URL (Standard: backups);
-          bei Google Drive ein einzelner Ordnername im My Drive.
+          Optionaler Unterordner. Bei WebDAV leer lassen, um direkt in den
+          Ordner der WebDAV-URL zu schreiben; bei Google Drive ein einzelner
+          Ordnername (Standard: backups).
       verify_tls:
         name: TLS-Zertifikat prüfen
         description: >-
@@ -63,7 +64,8 @@ configuration:
     name: Kopien pro Ziel behalten
     description: >-
       Anzahl der neuesten externen Kopien pro Ziel. Ältere vom Add-on
-      gespiegelte Kopien werden entfernt. 0 = alle behalten.
+      gespiegelte Kopien werden entfernt. 0 = alle behalten. Kann auch in der
+      Weboberfläche geändert werden.
   sync_existing:
     name: Vorhandene Backups nachholen
     description: >-

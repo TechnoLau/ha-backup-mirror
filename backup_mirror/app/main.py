@@ -19,7 +19,7 @@ from mirror.supervisor import SupervisorClient
 from mirror.webui import ControlServer
 
 _LOGGER = logging.getLogger("backup_mirror")
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 def _configure_logging(level_name: str = "info") -> None:

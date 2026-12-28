@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- WebDAV schreibt standardmäßig direkt in den Ordner der WebDAV-URL; der
+  frühere automatische Unterordner `backups` entfällt. Google Drive legt
+  weiterhin automatisch einen Ordner `backups` an.
+- Aufbewahrung (`keep_last`) direkt in der Weboberfläche einstellbar
+- Zielkopien und Home-Assistant-Backups können in der Weboberfläche direkt
+  gelöscht werden; Zielkopien ohne lokales Backup bleiben zur manuellen
+  Löschung sichtbar
+- Manuelles „Jetzt spiegeln“ lädt auch bereits gespiegelte Backups erneut hoch
+
 ## 0.2.0
 
 - Manueller Test-Button über die eigene Weboberfläche (Ingress-Panel):

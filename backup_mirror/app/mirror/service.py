@@ -8,6 +8,7 @@ import queue
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
@@ -28,6 +29,15 @@ from .supervisor import SupervisorClient
 _LOGGER = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class ManualAction:
+    """An action requested from the web UI and processed by the worker thread."""
+
+    action: str
+    slug: str | None = None
+    destination_key: str | None = None
+
+
 class MirrorService:
     """Coordinates source detection and all configured destinations."""
 
@@ -40,7 +50,7 @@ class MirrorService:
         work_dir: Path,
         *,
         should_stop: Callable[[], bool] | None = None,
-        commands: queue.Queue[str | None] | None = None,
+        commands: queue.Queue[ManualAction | None] | None = None,
         wake: threading.Event | None = None,
     ) -> None:
         self.config = config
@@ -52,16 +62,70 @@ class MirrorService:
         self.should_stop = should_stop or (lambda: False)
         self.commands = commands
         self.wake = wake
+        self.keep_last = config.keep_last
+        self._retention_dirty = False
         self._latest: dict[str, BackupInfo] = {}
 
     def enqueue_manual(self, slug: str | None = None) -> None:
         """Queue an immediate mirror request (used by the manual test button)."""
 
+        self._enqueue(ManualAction("mirror", slug=slug))
+
+    def enqueue_delete_remote(self, slug: str, destination_key: str) -> None:
+        """Queue deletion of one mirrored copy on one destination."""
+
+        self._enqueue(ManualAction("delete_remote", slug=slug, destination_key=destination_key))
+
+    def enqueue_delete_source(self, slug: str) -> None:
+        """Queue deletion of a backup in Home Assistant itself."""
+
+        self._enqueue(ManualAction("delete_source", slug=slug))
+
+    def _enqueue(self, action: ManualAction) -> None:
         if self.commands is None:
-            return
-        self.commands.put(slug)
+            raise RuntimeError("Manual actions are not enabled")
+        self.commands.put(action)
         if self.wake is not None:
             self.wake.set()
+
+    def set_keep_last(self, value: int) -> None:
+        """Persist a new retention count in the add-on options and apply it soon."""
+
+        if value < 0 or value > 1000:
+            raise ValueError("keep_last must be between 0 and 1000")
+        info = self.source.get_self_info()
+        options = info.get("options")
+        if not isinstance(options, dict):
+            raise SupervisorError("Add-on-Konfiguration konnte nicht gelesen werden.")
+
+        # Refuse to write back a redacted options object: that would wipe
+        # destination credentials. Self info should be complete, but this guard
+        # makes an unexpected Supervisor change harmless.
+        raw_destinations = options.get("destinations")
+        if isinstance(raw_destinations, list):
+            by_name = {
+                raw.get("name"): raw for raw in raw_destinations if isinstance(raw, dict)
+            }
+            for configured in self.config.destinations:
+                saved = by_name.get(configured.name)
+                if not isinstance(saved, dict):
+                    continue
+                for key in ("password", "client_secret", "refresh_token"):
+                    original = getattr(configured, key, "")
+                    if original and not saved.get(key):
+                        raise SupervisorError(
+                            "Add-on-Konfiguration wurde aus Sicherheitsgründen nicht geändert: "
+                            "Der Supervisor hat Zugangsdaten nicht vollständig zurückgeliefert."
+                        )
+
+        updated = dict(options)
+        updated["keep_last"] = value
+        self.source.update_self_options(updated)
+        self.keep_last = value
+        self._retention_dirty = True
+        if self.wake is not None:
+            self.wake.set()
+        _LOGGER.info("Aufbewahrung geändert: Es werden %s Kopien pro Ziel behalten.", value)
 
     # ------------------------------------------------------------------
     # discovery / scheduling
@@ -116,9 +180,10 @@ class MirrorService:
 
             if self.config.sync_existing:
                 enabled = 0
-                for row in self.state.list_backups():
-                    if not row["eligible"]:
-                        self.state.enable_backup(row["slug"], now)
+                for info in backups:
+                    row = self.state.get_backup(info.slug)
+                    if row is not None and not row["eligible"]:
+                        self.state.enable_backup(info.slug, now)
                         enabled += 1
                 if enabled:
                     _LOGGER.info(
@@ -308,10 +373,10 @@ class MirrorService:
                 _LOGGER.exception("Aufräumen auf '%s' fehlgeschlagen.", dest.name)
 
     def apply_retention(self, dest: Destination, now: datetime) -> None:
-        if self.config.keep_last <= 0:
+        if self.keep_last <= 0:
             return
         rows = self.state.list_unpruned_successes(dest.key)
-        for row in rows[self.config.keep_last :]:
+        for row in rows[self.keep_last :]:
             remote_ref_text = row["remote_ref"]
             try:
                 remote_ref = json.loads(remote_ref_text) if remote_ref_text else None
@@ -340,7 +405,7 @@ class MirrorService:
                 row["backup_name"],
                 row["slug"],
                 dest.name,
-                self.config.keep_last,
+                self.keep_last,
             )
 
     # ------------------------------------------------------------------
@@ -353,7 +418,7 @@ class MirrorService:
             len(self.destinations),
             self.config.delay_minutes,
             self.config.chunk_size_mb,
-            self.config.keep_last,
+            self.keep_last,
             self.config.sync_existing,
         )
         for dest in self.destinations.values():
@@ -381,6 +446,10 @@ class MirrorService:
         Returns True if at least one backup was processed.
         """
 
+        if self._retention_dirty:
+            self._retention_dirty = False
+            self.apply_retention_all(utcnow())
+
         try:
             now = utcnow()
             backups = self.source.list_backups()
@@ -397,7 +466,7 @@ class MirrorService:
         except ShutdownRequested:
             raise
         except Exception:  # noqa: BLE001
-            _LOGGER.exception("Fehler bei manueller Spiegelung.")
+            _LOGGER.exception("Fehler bei manueller Aktion.")
 
         handled_any = False
         try:
@@ -419,34 +488,90 @@ class MirrorService:
         handled = False
         while True:
             try:
-                requested = self.commands.get_nowait()
+                command = self.commands.get_nowait()
             except queue.Empty:
                 break
+            if command is None:
+                continue
             now = utcnow()
-            if requested is None:
-                if not backups:
-                    _LOGGER.warning("Manueller Test: Es gibt keine Backups zum Spiegeln.")
-                    continue
-                info = max(backups, key=lambda item: item.date)
-            else:
-                info = by_slug.get(requested)
-                if info is None:
-                    _LOGGER.warning("Manueller Test: Backup '%s' existiert nicht (mehr).", requested)
-                    continue
-            if self.state.get_backup(info.slug) is None:
-                self.state.create_backup(info, eligible=True, due_at=now, now=now)
-            else:
-                self.state.make_due(info.slug, now)
-            self.state.touch_backup(info, now)
-            self._ensure_deliveries(now)
-            _LOGGER.info(
-                "Manueller Test: Backup '%s' (%s) wird sofort gespiegelt (Wartezeit übersprungen).",
-                info.name,
-                info.slug,
-            )
-            handled = True
+            try:
+                if command.action == "mirror":
+                    handled = self._manual_mirror(command, backups, by_slug, now) or handled
+                elif command.action == "delete_remote":
+                    self._manual_delete_remote(command, now)
+                elif command.action == "delete_source":
+                    self._manual_delete_source(command)
+                else:
+                    _LOGGER.warning("Unbekannte manuelle Aktion: %s", command.action)
+            except SupervisorError as err:
+                _LOGGER.warning("Manuelle Aktion fehlgeschlagen: %s", err)
+            except ShutdownRequested:
+                raise
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("Manuelle Aktion '%s' fehlgeschlagen.", command.action)
         if handled:
             self._latest = by_slug
+
+    def _manual_mirror(
+        self,
+        command: ManualAction,
+        backups: list[BackupInfo],
+        by_slug: dict[str, BackupInfo],
+        now: datetime,
+    ) -> bool:
+        if command.slug is None:
+            if not backups:
+                _LOGGER.warning("Manueller Test: Es gibt keine Backups zum Spiegeln.")
+                return False
+            info = max(backups, key=lambda item: item.date)
+        else:
+            info = by_slug.get(command.slug)
+            if info is None:
+                _LOGGER.warning("Manueller Test: Backup '%s' existiert nicht (mehr).", command.slug)
+                return False
+
+        if self.state.get_backup(info.slug) is None:
+            self.state.create_backup(info, eligible=True, due_at=now, now=now)
+        else:
+            self.state.touch_backup(info, now)
+            self.state.force_pending(info.slug, now)
+        self.state.make_due(info.slug, now)
+        self._ensure_deliveries(now)
+        _LOGGER.info(
+            "Manueller Test: Backup '%s' (%s) wird sofort neu gespiegelt (Wartezeit übersprungen).",
+            info.name,
+            info.slug,
+        )
+        return True
+
+    def _manual_delete_remote(self, command: ManualAction, now: datetime) -> None:
+        if not command.slug or not command.destination_key:
+            return
+        dest = self.destinations.get(command.destination_key)
+        if dest is None:
+            _LOGGER.warning("Ziel für die zu löschende Kopie ist nicht mehr konfiguriert.")
+            return
+        delivery = self.state.get_delivery(command.slug, command.destination_key)
+        if delivery is None or delivery["status"] != "success" or delivery["pruned_at"]:
+            _LOGGER.warning("Keine löschbare Zielkopie für Backup '%s' auf '%s'.", command.slug, dest.name)
+            return
+        try:
+            remote_ref = json.loads(delivery["remote_ref"]) if delivery["remote_ref"] else None
+        except ValueError:
+            remote_ref = None
+        if not isinstance(remote_ref, dict):
+            _LOGGER.warning("Zielkopie für Backup '%s' hat keine gültige Referenz.", command.slug)
+            return
+        dest.delete(remote_ref)
+        self.state.mark_pruned(command.slug, command.destination_key, pruned_at=now)
+        _LOGGER.info("Zielkopie von Backup '%s' auf '%s' wurde manuell gelöscht.", command.slug, dest.name)
+
+    def _manual_delete_source(self, command: ManualAction) -> None:
+        if not command.slug:
+            return
+        self.source.delete_backup(command.slug)
+        self.state.disable_backup(command.slug)
+        _LOGGER.info("Backup '%s' wurde aus Home Assistant gelöscht.", command.slug)
 
     def _sleep(self, seconds: int) -> None:
         end = time.monotonic() + max(1, seconds)

@@ -207,6 +207,31 @@ class StateDB:
                 (fmt_utc(now), slug),
             )
 
+    def force_pending(self, slug: str, now: datetime) -> None:
+        """Reset all destination copies of a backup to pending for a manual re-run."""
+
+        with self._transaction() as conn:
+            conn.execute(
+                """
+                UPDATE deliveries
+                   SET status = 'pending',
+                       next_attempt_at = ?,
+                       last_error = NULL,
+                       pruned_at = NULL
+                 WHERE slug = ?
+                """,
+                (fmt_utc(now), slug),
+            )
+
+    def disable_backup(self, slug: str) -> None:
+        """Stop automatic mirroring for a backup whose source was deleted."""
+
+        with self._transaction() as conn:
+            conn.execute(
+                "UPDATE backups SET eligible = 0, due_at = NULL WHERE slug = ?",
+                (slug,),
+            )
+
     def deliveries_for_slug(self, slug: str) -> list[sqlite3.Row]:
         with self._lock:
             return list(

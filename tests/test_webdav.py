@@ -51,6 +51,7 @@ class WebDAVTests(unittest.TestCase):
         *,
         url: str | None = None,
         chunk_size: int = 1024 * 1024,
+        folder: str = "backups",
     ) -> WebDAVDestination:
         config = DestinationConfig(
             name="mock-webdav",
@@ -58,7 +59,7 @@ class WebDAVTests(unittest.TestCase):
             url=url or f"{server.root_url}/dav/",
             username="alice",
             password="secret",
-            folder="backups",
+            folder=folder,
             verify_tls=True,
         )
         destination = WebDAVDestination(config, chunk_size)
@@ -149,6 +150,33 @@ class WebDAVTests(unittest.TestCase):
         self.assertEqual(puts, [])
         manifest = json.loads(server.state.files[snapshot_dir + "/manifest.json"].decode("utf-8"))
         self.assertEqual(len(manifest["chunks"]), 3)
+
+    def test_writes_directly_into_url_folder_by_default(self) -> None:
+        server = MockWebDAVServer(enable_tus=False)
+        self.addCleanup(server.close)
+        server.state.add_dir("/dav")
+        destination = self.make_destination(server, folder="")
+
+        backup = self.make_backup()
+        remote_ref = destination.upload(backup, self.stem)
+        self.assertEqual(remote_ref["kind"], "webdav_chunks")
+        self.assertEqual(remote_ref["path"], self.stem)
+        manifest = server.state.files[f"/dav/{self.stem}/manifest.json"]
+        self.assertEqual(json.loads(manifest)["slug"], "abc123")
+        self.assertFalse(any("backups" in path for path in server.state.files))
+
+    def test_tus_writes_single_file_directly_into_url_folder(self) -> None:
+        server = MockWebDAVServer(enable_tus=True)
+        self.addCleanup(server.close)
+        server.state.add_dir("/dav")
+        destination = self.make_destination(server, folder="")
+
+        backup = self.make_backup()
+        remote_ref = destination.upload(backup, self.stem)
+        self.assertEqual(remote_ref["kind"], "webdav_file")
+        self.assertEqual(remote_ref["path"], f"{self.stem}.tar")
+        self.assertIn(f"/dav/{self.stem}.tar", server.state.files)
+        self.assertFalse(any("backups" in path for path in server.state.files))
 
     def test_second_upload_of_same_snapshot_is_idempotent(self) -> None:
         server = MockWebDAVServer(enable_tus=True)
