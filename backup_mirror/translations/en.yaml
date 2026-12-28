@@ -1,0 +1,73 @@
+configuration:
+  destinations:
+    name: Backup destinations
+    description: >-
+      At least one destination (WebDAV/OpenCloud/Nextcloud and/or Google Drive).
+      Add more entries for multiple destinations.
+    fields:
+      name:
+        name: Display name
+        description: Unique name for this destination.
+      type:
+        name: Destination type
+        description: "webdav for WebDAV/OpenCloud/Nextcloud or gdrive for Google Drive."
+      url:
+        name: WebDAV URL
+        description: >-
+          Full WebDAV URL (best copied from the OpenCloud/Nextcloud info panel).
+          For a bare hostname the app tries common WebDAV paths.
+      username:
+        name: Username
+        description: WebDAV username.
+      password:
+        name: Password / app token
+        description: >-
+          WebDAV password or, preferably, an app token. Used only for this
+          destination.
+      folder:
+        name: Folder
+        description: >-
+          Target folder. For WebDAV relative to the URL (default: backups);
+          for Google Drive a single folder name in My Drive.
+      verify_tls:
+        name: Verify TLS certificate
+        description: >-
+          Enabled by default. Only disable for a self-signed server on your own
+          network.
+      client_id:
+        name: Google client ID
+        description: OAuth client ID of the Google Cloud app (Desktop app type).
+      client_secret:
+        name: Google client secret
+        description: OAuth client secret of the Google Cloud app.
+      refresh_token:
+        name: Google refresh token
+        description: >-
+          Refresh token created with tools/google_oauth.py. The drive.file
+          scope only allows access to files created by this app.
+  delay_minutes:
+    name: Delay in minutes
+    description: >-
+      Wait this long after a finished backup is detected before uploading.
+      Default: 20 minutes.
+  poll_seconds:
+    name: Poll interval in seconds
+    description: How often the Supervisor backup list is queried.
+  chunk_size_mb:
+    name: Chunk size in MiB
+    description: >-
+      Size of each upload request. 8 MiB works behind Cloudflare. OpenCloud/TUS
+      requests are capped at 8 MiB per chunk.
+  keep_last:
+    name: Copies to keep per destination
+    description: >-
+      Number of newest external copies per destination. Older copies created by
+      this app are removed. 0 = keep all.
+  sync_existing:
+    name: Mirror existing backups
+    description: >-
+      false = mirror new backups only. true = also mirror backups that existed
+      when the app started or when this option is enabled.
+  log_level:
+    name: Log level
+    description: Verbosity of the app logs.

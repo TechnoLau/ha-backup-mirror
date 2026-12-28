@@ -1,0 +1,74 @@
+configuration:
+  destinations:
+    name: Backup-Ziele
+    description: >-
+      Mindestens ein Ziel (WebDAV/OpenCloud/Nextcloud und/oder Google Drive).
+      Für mehrere Ziele die Liste erweitern.
+    fields:
+      name:
+        name: Anzeigename
+        description: Eindeutiger Name für dieses Ziel.
+      type:
+        name: Zieltyp
+        description: "webdav für WebDAV/OpenCloud/Nextcloud oder gdrive für Google Drive."
+      url:
+        name: WebDAV-URL
+        description: >-
+          Vollständige WebDAV-URL (am besten aus dem Info-Panel von OpenCloud
+          bzw. Nextcloud kopieren). Bei nur einem Hostnamen probiert das Add-on
+          typische WebDAV-Pfade.
+      username:
+        name: Benutzername
+        description: WebDAV-Benutzername.
+      password:
+        name: Passwort / App-Token
+        description: >-
+          Passwort oder besser ein App-Token für WebDAV. Wird nur für dieses
+          Ziel verwendet.
+      folder:
+        name: Ordner
+        description: >-
+          Zielordner. Bei WebDAV relativ zur WebDAV-URL (Standard: backups);
+          bei Google Drive ein einzelner Ordnername im My Drive.
+      verify_tls:
+        name: TLS-Zertifikat prüfen
+        description: >-
+          Standardmäßig ein. Nur bei selbstsigniertem Server im eigenen Netz
+          deaktivieren.
+      client_id:
+        name: Google-Client-ID
+        description: OAuth-Client-ID der Google-Cloud-App (Typ Desktop-App).
+      client_secret:
+        name: Google-Client-Secret
+        description: OAuth-Client-Secret der Google-Cloud-App.
+      refresh_token:
+        name: Google-Refresh-Token
+        description: >-
+          Mit tools/google_oauth.py erzeugter Refresh-Token. Der Scope
+          drive.file erlaubt nur Zugriff auf vom Add-on erstellte Dateien.
+  delay_minutes:
+    name: Wartezeit in Minuten
+    description: >-
+      Wartezeit nach Erkennung des fertigen Backups, bevor der Upload beginnt.
+      Standard: 20 Minuten.
+  poll_seconds:
+    name: Abfrageintervall in Sekunden
+    description: Wie oft die Backup-Liste beim Supervisor abgefragt wird.
+  chunk_size_mb:
+    name: Chunk-Größe in MiB
+    description: >-
+      Größe der Upload-Pakete. 8 MiB funktioniert auch hinter Cloudflare.
+      Für OpenCloud/TUS werden maximal 8 MiB pro Paket verwendet.
+  keep_last:
+    name: Kopien pro Ziel behalten
+    description: >-
+      Anzahl der neuesten externen Kopien pro Ziel. Ältere vom Add-on
+      gespiegelte Kopien werden entfernt. 0 = alle behalten.
+  sync_existing:
+    name: Vorhandene Backups nachholen
+    description: >-
+      false = nur neue Backups spiegeln. true = bereits vorhandene Backups
+      beim Start bzw. beim Aktivieren nachträglich spiegeln.
+  log_level:
+    name: Log-Level
+    description: Detaillierungsgrad der Add-on-Logs.

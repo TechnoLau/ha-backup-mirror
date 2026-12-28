@@ -1,0 +1,15 @@
+# Local Python / test artefacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+
+# Runtime / secrets (never commit real credentials)
+/data/
+*.sqlite
+*.sqlite3
+*.db
+*.log
