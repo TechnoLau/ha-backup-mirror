@@ -1,4 +1,4 @@
-"""Backup discovery, delayed mirroring and retention."""
+"""Backup discovery, delayed mirroring and deletion mirroring."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from .config import AppConfig
 from .destinations.base import Destination
@@ -62,9 +62,8 @@ class MirrorService:
         self.should_stop = should_stop or (lambda: False)
         self.commands = commands
         self.wake = wake
-        self.keep_last = self._initial_keep_last(config.keep_last)
-        self._retention_dirty = False
         self._latest: dict[str, BackupInfo] = {}
+        self._missing_seen: dict[str, int] = {}
 
     def enqueue_manual(self, slug: str | None = None) -> None:
         """Queue an immediate mirror request (used by the manual test button)."""
@@ -76,49 +75,12 @@ class MirrorService:
 
         self._enqueue(ManualAction("delete_remote", slug=slug, destination_key=destination_key))
 
-    def enqueue_delete_source(self, slug: str) -> None:
-        """Queue deletion of a backup in Home Assistant itself."""
-
-        self._enqueue(ManualAction("delete_source", slug=slug))
-
     def _enqueue(self, action: ManualAction) -> None:
         if self.commands is None:
             raise RuntimeError("Manual actions are not enabled")
         self.commands.put(action)
         if self.wake is not None:
             self.wake.set()
-
-    def _initial_keep_last(self, config_value: int) -> int:
-        """Use the UI override unless the add-on config value itself changed."""
-
-        override = self.state.get_meta("keep_last_override")
-        base = self.state.get_meta("keep_last_base")
-        if override is None or base is None:
-            return config_value
-        if base != str(config_value):
-            # The configuration was edited since the UI value was saved;
-            # the explicit configuration value wins. Clear the stale override.
-            self.state.set_meta("keep_last_override", "")
-            self.state.set_meta("keep_last_base", "")
-            return config_value
-        try:
-            value = int(override)
-        except ValueError:
-            return config_value
-        return value if 0 <= value <= 1000 else config_value
-
-    def set_keep_last(self, value: int) -> None:
-        """Persist a new retention count in the add-on state and apply it soon."""
-
-        if value < 0 or value > 1000:
-            raise ValueError("keep_last must be between 0 and 1000")
-        self.state.set_meta("keep_last_override", str(value))
-        self.state.set_meta("keep_last_base", str(self.config.keep_last))
-        self.keep_last = value
-        self._retention_dirty = True
-        if self.wake is not None:
-            self.wake.set()
-        _LOGGER.info("Aufbewahrung geändert: Es werden %s Kopien pro Ziel behalten.", value)
 
     # ------------------------------------------------------------------
     # discovery / scheduling
@@ -330,10 +292,6 @@ class MirrorService:
             downloaded.info.name,
             dest.name,
         )
-        try:
-            self.apply_retention(dest, now)
-        except Exception:  # noqa: BLE001 - retention is best effort
-            _LOGGER.exception("Aufräumen alter Kopien auf '%s' fehlgeschlagen.", dest.name)
 
     def _fail_due_deliveries(self, deliveries: list[object], *, error: str, now: datetime) -> None:
         for delivery in deliveries:
@@ -356,62 +314,15 @@ class MirrorService:
         return message
 
     # ------------------------------------------------------------------
-    # retention
-    # ------------------------------------------------------------------
-    def apply_retention_all(self, now: datetime) -> None:
-        for dest in self.destinations.values():
-            try:
-                self.apply_retention(dest, now)
-            except Exception:  # noqa: BLE001
-                _LOGGER.exception("Aufräumen auf '%s' fehlgeschlagen.", dest.name)
-
-    def apply_retention(self, dest: Destination, now: datetime) -> None:
-        if self.keep_last <= 0:
-            return
-        rows = self.state.list_unpruned_successes(dest.key)
-        for row in rows[self.keep_last :]:
-            remote_ref_text = row["remote_ref"]
-            try:
-                remote_ref = json.loads(remote_ref_text) if remote_ref_text else None
-            except ValueError:
-                remote_ref = None
-            if not isinstance(remote_ref, dict):
-                _LOGGER.warning(
-                    "Alte Kopie '%s' auf '%s' hat keine gültige Remote-Referenz und wird nicht gelöscht.",
-                    row["slug"],
-                    dest.name,
-                )
-                continue
-            try:
-                dest.delete(remote_ref)
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.warning(
-                    "Alte Kopie '%s' auf '%s' konnte nicht gelöscht werden: %s",
-                    row["slug"],
-                    dest.name,
-                    self._format_error(err),
-                )
-                continue
-            self.state.mark_pruned(row["slug"], dest.key, pruned_at=now)
-            _LOGGER.info(
-                "Alte Kopie '%s' (%s) auf '%s' entfernt (keep_last=%s).",
-                row["backup_name"],
-                row["slug"],
-                dest.name,
-                self.keep_last,
-            )
-
-    # ------------------------------------------------------------------
     # main loop
     # ------------------------------------------------------------------
     def run(self) -> None:
         _LOGGER.info(
             "Backup Mirror gestartet: %s Ziel(e), Wartezeit %s Minute(n), Chunks %s MiB, "
-            "keep_last=%s, sync_existing=%s.",
+            "sync_existing=%s.",
             len(self.destinations),
             self.config.delay_minutes,
             self.config.chunk_size_mb,
-            self.keep_last,
             self.config.sync_existing,
         )
         for dest in self.destinations.values():
@@ -421,9 +332,6 @@ class MirrorService:
                 "Keine Ziele konfiguriert. Bitte unter 'Backup-Ziele' mindestens ein Ziel "
                 "hinzufügen und das Add-on neu starten."
             )
-
-        # Apply a changed keep_last even if no new backup arrives immediately.
-        self.apply_retention_all(utcnow())
 
         while not self.should_stop():
             try:
@@ -439,14 +347,11 @@ class MirrorService:
         Returns True if at least one backup was processed.
         """
 
-        if self._retention_dirty:
-            self._retention_dirty = False
-            self.apply_retention_all(utcnow())
-
         try:
             now = utcnow()
             backups = self.source.list_backups()
             self.sync_backup_list(backups, now)
+            self._reconcile_deleted_sources(backups, now)
         except SupervisorError as err:
             _LOGGER.warning("Backup-Liste konnte nicht geladen werden: %s", err)
             return False
@@ -474,6 +379,134 @@ class MirrorService:
             _LOGGER.exception("Unerwarteter Fehler beim Spiegeln eines Backups.")
         return handled_any
 
+    def _reconcile_deleted_sources(self, backups: list[BackupInfo], now: datetime) -> None:
+        """Mirror deletions from Home Assistant to the configured targets.
+
+        A backup has to be absent for two consecutive successful backup-list
+        polls before its remote copies are removed. This avoids deleting
+        remote copies because of a short-lived API/list glitch.
+        """
+
+        current = {info.slug for info in backups}
+        for slug in list(self._missing_seen):
+            if slug in current:
+                del self._missing_seen[slug]
+
+        for row in self.state.list_backups():
+            slug = row["slug"]
+            if slug in current:
+                continue
+            deliveries = self.state.deliveries_for_slug(slug)
+            configured = [
+                delivery
+                for delivery in deliveries
+                if delivery["destination_key"] in self.destinations
+            ]
+            work = [
+                delivery
+                for delivery in configured
+                if (delivery["status"] == "success" and not delivery["pruned_at"])
+                or delivery["status"] == "pending"
+            ]
+            if not work:
+                self._missing_seen.pop(slug, None)
+                continue
+
+            seen = self._missing_seen.get(slug, 0) + 1
+            self._missing_seen[slug] = seen
+            if seen < 2:
+                _LOGGER.info(
+                    "Backup '%s' fehlt in der Home-Assistant-Liste; prüfe Löschung erneut beim nächsten Abgleich.",
+                    slug,
+                )
+                continue
+
+            clean = True
+            for delivery in work:
+                destination = self.destinations[delivery["destination_key"]]
+                if delivery["status"] == "success":
+                    if not self._delete_remote_copy(
+                        slug,
+                        delivery,
+                        now,
+                        reason="wegen Löschung in Home Assistant",
+                    ):
+                        clean = False
+                    continue
+
+                # Pending upload: no new upload should start because the source
+                # is gone. If an old copy is still referenced, remove it too.
+                remote_ref = self._parse_ref(delivery["remote_ref"])
+                if remote_ref is not None:
+                    try:
+                        destination.delete(remote_ref)
+                    except Exception as err:  # noqa: BLE001
+                        _LOGGER.warning(
+                            "Alte Zielkopie von Backup '%s' auf '%s' konnte nicht gelöscht werden: %s",
+                            slug,
+                            destination.name,
+                            self._format_error(err),
+                        )
+                        clean = False
+                        continue
+                self.state.remove_delivery(slug, delivery["destination_key"])
+
+            self.state.disable_backup(slug)
+            if clean:
+                self._missing_seen.pop(slug, None)
+                _LOGGER.info(
+                    "Backup '%s' wurde in Home Assistant gelöscht; Zielkopien wurden entfernt.",
+                    slug,
+                )
+
+    @staticmethod
+    def _parse_ref(remote_ref_text: str | None) -> dict | None:
+        if not remote_ref_text:
+            return None
+        try:
+            remote_ref = json.loads(remote_ref_text)
+        except ValueError:
+            return None
+        return remote_ref if isinstance(remote_ref, dict) else None
+
+    def _delete_remote_copy(
+        self,
+        slug: str,
+        delivery: Any,
+        now: datetime,
+        *,
+        reason: str,
+    ) -> bool:
+        destination = self.destinations.get(delivery["destination_key"])
+        if destination is None:
+            return False
+        remote_ref = self._parse_ref(delivery["remote_ref"])
+        if remote_ref is None:
+            _LOGGER.warning(
+                "Zielkopie von Backup '%s' auf '%s' hat keine gültige Referenz.",
+                slug,
+                destination.name,
+            )
+            return False
+        try:
+            destination.delete(remote_ref)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning(
+                "Zielkopie von Backup '%s' auf '%s' konnte nicht gelöscht werden: %s",
+                slug,
+                destination.name,
+                self._format_error(err),
+            )
+            return False
+        self.state.mark_pruned(slug, delivery["destination_key"], pruned_at=now)
+        _LOGGER.info(
+            "Zielkopie von Backup '%s' auf '%s' wurde %s gelöscht.",
+            slug,
+            destination.name,
+            reason,
+        )
+        return True
+
     def _drain_manual_commands(self, backups: list[BackupInfo]) -> None:
         if self.commands is None:
             return
@@ -492,8 +525,6 @@ class MirrorService:
                     handled = self._manual_mirror(command, backups, by_slug, now) or handled
                 elif command.action == "delete_remote":
                     self._manual_delete_remote(command, now)
-                elif command.action == "delete_source":
-                    self._manual_delete_source(command)
                 else:
                     _LOGGER.warning("Unbekannte manuelle Aktion: %s", command.action)
             except SupervisorError as err:
@@ -548,23 +579,7 @@ class MirrorService:
         if delivery is None or delivery["status"] != "success" or delivery["pruned_at"]:
             _LOGGER.warning("Keine löschbare Zielkopie für Backup '%s' auf '%s'.", command.slug, dest.name)
             return
-        try:
-            remote_ref = json.loads(delivery["remote_ref"]) if delivery["remote_ref"] else None
-        except ValueError:
-            remote_ref = None
-        if not isinstance(remote_ref, dict):
-            _LOGGER.warning("Zielkopie für Backup '%s' hat keine gültige Referenz.", command.slug)
-            return
-        dest.delete(remote_ref)
-        self.state.mark_pruned(command.slug, command.destination_key, pruned_at=now)
-        _LOGGER.info("Zielkopie von Backup '%s' auf '%s' wurde manuell gelöscht.", command.slug, dest.name)
-
-    def _manual_delete_source(self, command: ManualAction) -> None:
-        if not command.slug:
-            return
-        self.source.delete_backup(command.slug)
-        self.state.disable_backup(command.slug)
-        _LOGGER.info("Backup '%s' wurde aus Home Assistant gelöscht.", command.slug)
+        self._delete_remote_copy(command.slug, delivery, now, reason="manuell")
 
     def _sleep(self, seconds: int) -> None:
         end = time.monotonic() + max(1, seconds)

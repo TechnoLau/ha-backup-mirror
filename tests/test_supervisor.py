@@ -79,16 +79,6 @@ class SupervisorClientTests(unittest.TestCase):
         self.assertIn("nas", locations)
         self.assertFalse(target.with_name(target.name + ".part").exists())
 
-    def test_deletes_backup(self) -> None:
-        self.server.state.backups = [
-            {"slug": "abc123", "name": "Nachtbackup", "date": "2026-01-31T03:00:00Z"}
-        ]
-        self.client.delete_backup("abc123")
-        self.assertEqual(self.server.state.deleted, ["abc123"])
-        self.assertEqual(self.server.state.backups, [])
-        # Deleting an already missing backup is treated as success.
-        self.client.delete_backup("abc123")
-
     def test_missing_token_is_rejected(self) -> None:
         with self.assertRaises(SupervisorError):
             SupervisorClient(base_url=self.server.root_url, token="")

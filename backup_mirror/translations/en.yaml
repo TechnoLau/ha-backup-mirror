@@ -59,12 +59,6 @@ configuration:
     description: >-
       Size of each upload request. 8 MiB works behind Cloudflare. OpenCloud/TUS
       requests are capped at 8 MiB per chunk.
-  keep_last:
-    name: Copies to keep per destination
-    description: >-
-      Number of newest external copies per destination. Older copies created by
-      this app are removed. 0 = keep all. This can also be changed in the web
-      interface.
   sync_existing:
     name: Mirror existing backups
     description: >-

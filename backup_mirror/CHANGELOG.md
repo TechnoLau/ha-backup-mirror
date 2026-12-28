@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+- Eigene Aufbewahrungsanzahl (`keep_last`) entfernt
+- Löschungen werden aus Home Assistant gespiegelt: Wird ein Backup in Home
+  Assistant gelöscht, entfernt das Add-on nach kurzer Bestätigung die
+  zugehörigen Zielkopien
+- Der HA-Backup-Löschen-Button wurde entfernt; in der Weboberfläche können
+  weiterhin einzelne Zielkopien gelöscht werden
+- Integration in Home Assistant erkennt weiterhin alle Backups und zeigt sie
+  in der Weboberfläche an
+
 ## 0.3.2
 
 - Weboberfläche listet bis zu 200 Backups, damit auch ältere Backups direkt

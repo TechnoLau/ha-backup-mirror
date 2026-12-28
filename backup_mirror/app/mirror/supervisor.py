@@ -187,30 +187,6 @@ class SupervisorClient:
 
         raise SupervisorError(f"Backup '{info.slug}' ist über keinen Speicherort abrufbar ({last_error}).")
 
-    def delete_backup(self, slug: str) -> None:
-        """Delete a backup from Home Assistant."""
-
-        try:
-            response = self._session.delete(
-                f"{self.base_url}/backups/{quote(slug, safe='')}",
-                headers=self._headers(),
-                timeout=(15, 120),
-            )
-        except requests.RequestException as err:
-            raise SupervisorError(f"Backup '{slug}' konnte nicht gelöscht werden: {type(err).__name__}") from err
-        try:
-            if response.status_code in (200, 202, 204, 404, 410):
-                return
-            if response.status_code in (401, 403):
-                raise SupervisorError(
-                    f"Supervisor verweigert das Löschen von Backup '{slug}' (HTTP {response.status_code})."
-                )
-            raise SupervisorError(
-                f"Backup '{slug}' konnte nicht gelöscht werden (HTTP {response.status_code})."
-            )
-        finally:
-            response.close()
-
     @staticmethod
     def _stream_to_file(
         *,

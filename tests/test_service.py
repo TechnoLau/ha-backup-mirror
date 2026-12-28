@@ -1,4 +1,4 @@
-"""Tests for the scheduler, state database and retention logic."""
+"""Tests for the scheduler, state database and deletion mirroring."""
 
 from __future__ import annotations
 
@@ -94,7 +94,6 @@ class ServiceTests(unittest.TestCase):
         destinations: list[FakeDestination],
         *,
         sync_existing: bool = False,
-        keep_last: int = 10,
         delay_minutes: int = 20,
     ) -> MirrorService:
         configs = tuple(dest.config for dest in destinations)
@@ -103,7 +102,6 @@ class ServiceTests(unittest.TestCase):
             delay_minutes=delay_minutes,
             poll_seconds=30,
             chunk_size_mb=1,
-            keep_last=keep_last,
             sync_existing=sync_existing,
         )
         return MirrorService(
@@ -192,22 +190,29 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.state.get_delivery("one", bad.key)["status"], "success")
         self.assertEqual(self.source.download_count, 2)
 
-    def test_retention_removes_only_remote_old_copies(self) -> None:
-        backups = [make_backup("one", 0), make_backup("two", 10), make_backup("three", 20)]
+    def test_source_deletion_is_mirrored_after_confirmation(self) -> None:
+        backups = [make_backup("one", 0), make_backup("two", 10)]
         self.source = FakeSource(backups)
         dest = FakeDestination(make_dest_config("cloud", "https://cloud.example"))
-        service = self.build([dest], sync_existing=True, keep_last=2)
+        service = self.build([dest], sync_existing=True)
         service.sync_backup_list(backups, BASE_TIME)
+        self.assertTrue(service.process_next_due(BASE_TIME))
+        self.assertTrue(service.process_next_due(BASE_TIME))
+        self.assertEqual([upload[0] for upload in dest.uploads], ["one", "two"])
+        self.assertEqual(dest.deleted, [])
 
-        for _ in backups:
-            self.assertTrue(service.process_next_due(BASE_TIME))
-        self.assertEqual([upload[0] for upload in dest.uploads], ["one", "two", "three"])
+        # Simulate Home Assistant deleting an old backup. Two successful
+        # backup-list polls are required before the remote copy is removed.
+        self.source.backups = [backups[1]]
+        service.run_once()
+        self.assertEqual(dest.deleted, [])
+        self.assertIsNone(self.state.get_delivery("one", dest.key)["pruned_at"])
+        service.run_once()
         self.assertEqual(len(dest.deleted), 1)
-        self.assertEqual(dest.deleted[0]["slug"], "one")
-        remaining = self.state.list_unpruned_successes(dest.key)
-        self.assertEqual([row["slug"] for row in remaining], ["three", "two"])
-        # Source list is untouched; only remote copies are pruned.
-        self.assertEqual([backup.slug for backup in self.source.backups], ["one", "two", "three"])
+        self.assertEqual(len(dest.deleted[0]), 3)  # the fake reference has 3 keys
+        self.assertIsNotNone(self.state.get_delivery("one", dest.key)["pruned_at"])
+        # The still-existing backup was not deleted.
+        self.assertIsNone(self.state.get_delivery("two", dest.key)["pruned_at"])
 
     def test_failed_upload_is_retried_with_backoff(self) -> None:
         backup = make_backup("retry", 0)

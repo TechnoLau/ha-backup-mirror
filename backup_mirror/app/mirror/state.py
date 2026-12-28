@@ -379,25 +379,6 @@ class StateDB:
                 (fmt_utc(next_attempt_at), error[:2000], destination_name, slug, destination_key),
             )
 
-    def list_unpruned_successes(self, destination_key: str) -> list[sqlite3.Row]:
-        """Newest first, used for retention."""
-
-        with self._lock:
-            return list(
-                self._conn.execute(
-                    """
-                    SELECT d.*, b.backup_date, b.name AS backup_name
-                      FROM deliveries d
-                      JOIN backups b ON b.slug = d.slug
-                     WHERE d.destination_key = ?
-                       AND d.status = 'success'
-                       AND d.pruned_at IS NULL
-                     ORDER BY b.backup_date DESC, d.uploaded_at DESC
-                    """,
-                    (destination_key,),
-                ).fetchall()
-            )
-
     def mark_pruned(self, slug: str, destination_key: str, *, pruned_at: datetime) -> None:
         with self._transaction() as conn:
             conn.execute(
@@ -409,9 +390,14 @@ class StateDB:
                 (fmt_utc(pruned_at), slug, destination_key),
             )
 
-    def count_pending_delivery(self, slug: str, destination_key: str) -> int:
-        row = self.get_delivery(slug, destination_key)
-        return 1 if row and row["status"] == "pending" else 0
+    def remove_delivery(self, slug: str, destination_key: str) -> None:
+        """Forget a pending delivery after its source backup disappeared."""
+
+        with self._transaction() as conn:
+            conn.execute(
+                "DELETE FROM deliveries WHERE slug = ? AND destination_key = ? AND status = 'pending'",
+                (slug, destination_key),
+            )
 
 
 def next_retry_time(now: datetime, attempts: int) -> datetime:

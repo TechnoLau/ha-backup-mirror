@@ -70,7 +70,6 @@ class EndToEndTests(unittest.TestCase):
             delay_minutes=20,
             poll_seconds=30,
             chunk_size_mb=1,
-            keep_last=10,
             sync_existing=True,
         )
         service = MirrorService(

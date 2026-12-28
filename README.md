@@ -10,13 +10,12 @@ externe Speicherorte:
   Drive-API mit wiederaufnehmbaren Uploads.
 
 Die Übertragung erfolgt in kleinen Paketen (Standard: 8 MiB), damit
-Cloudflare- oder Reverse-Proxy-Limits für große Requests nicht greifen. Alte
-externe Kopien können nach einer konfigurierbaren Anzahl automatisch entfernt
-werden. Die automatische Aufräumung löscht nur externe Kopien; lokale Backups
-werden nur gelöscht, wenn du sie in der Weboberfläche ausdrücklich löschst.
+Cloudflare- oder Reverse-Proxy-Limits für große Requests nicht greifen.
+Löscht Home Assistant ein Backup, entfernt das Add-on nach kurzer Bestätigung
+auch die gespiegelten Kopien. Lokale Backups löscht das Add-on nie.
 
-Die Weboberfläche (Ingress-Panel) erlaubt manuelles Spiegeln, Einstellen der
-Aufbewahrung und gezieltes Löschen von Zielkopien oder HA-Backups.
+Die Weboberfläche (Ingress-Panel) erlaubt manuelles Spiegeln und gezieltes
+Löschen einzelner Zielkopien.
 
 Die ausführliche Anleitung steht in [DOCS.md](backup_mirror/DOCS.md).
 
@@ -63,8 +62,8 @@ Drive und prüfen unter anderem:
 - 20-Minuten-Wartezeit und Erstinstallation
 - mehrere Ziele mit unabhängigen Wiederholungen
 - Chunk-Upload, TUS-Upload, Wiederaufnahme nach Fehlern
-- Retention (nur externe Kopien)
-- manuelles Spiegeln, Aufbewahrung und Löschen in der Weboberfläche
+- Löschungen aus Home Assistant werden auf die Ziele übertragen
+- manuelles Spiegeln und Löschen einzelner Zielkopien in der Weboberfläche
 - Wiederherstellung von Chunk-Backups
 
 ## Lizenz

@@ -60,12 +60,6 @@ configuration:
     description: >-
       Größe der Upload-Pakete. 8 MiB funktioniert auch hinter Cloudflare.
       Für OpenCloud/TUS werden maximal 8 MiB pro Paket verwendet.
-  keep_last:
-    name: Kopien pro Ziel behalten
-    description: >-
-      Anzahl der neuesten externen Kopien pro Ziel. Ältere vom Add-on
-      gespiegelte Kopien werden entfernt. 0 = alle behalten. Kann auch in der
-      Weboberfläche geändert werden.
   sync_existing:
     name: Vorhandene Backups nachholen
     description: >-

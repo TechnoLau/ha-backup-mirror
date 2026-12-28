@@ -26,14 +26,16 @@ Backups erstellt und keine lokalen Backups gelöscht.
   WebDAV-URL** geschrieben. Ein Unterordner kann optional über `folder`
   gesetzt werden. Bei Google Drive wird automatisch der Ordner `backups`
   angelegt und wiederverwendet.
-- Optional: Behält pro Ziel nur die letzten N Kopien und löscht ältere
-  **externe** Kopien. Lokale Home-Assistant-Backups bleiben unberührt.
+- Spiegelt Löschungen: Wird ein Backup in Home Assistant gelöscht (z. B.
+  durch die HA-Aufbewahrung), entfernt das Add-on nach kurzer Bestätigung die
+  zugehörigen Kopien auf den Zielen. Lokale Home-Assistant-Backups werden vom
+  Add-on nie gelöscht.
 - Wiederholt fehlgeschlagene Uploads automatisch mit wachsendem Abstand
   (1 Minute, 2, 4, … bis maximal 1 Stunde).
 - Zugangsdaten werden nicht benötigt, um auf die Backup-API zuzugreifen: Das
   Add-on nutzt den von Home Assistant bereitgestellten Supervisor-Token.
 - Keine Zugangsdaten für die Backup-API nötig; die Konfiguration läuft über
-  die normale Add-on-Ansicht, Testen/Aufbewahrung/Löschen über ein
+  die normale Add-on-Ansicht, Testen und Löschen von Zielkopien über ein
   Ingress-Panel.
 
 ## 2. Voraussetzungen
@@ -86,11 +88,11 @@ hassio_api: true
 hassio_role: backup
 ```
 
-Damit darf es Backups über die Backup-API des Supervisors lesen, herunterladen
-und löschen. Es werden keine Home-Assistant-Benutzerdaten oder Long-Lived-Tokens
-benötigt.
+Damit darf es Backups über die Backup-API des Supervisors lesen und
+herunterladen. Es werden keine Home-Assistant-Benutzerdaten oder
+Long-Lived-Tokens benötigt. Das Add-on löscht keine Backups in Home Assistant.
 
-## 3.1 Weboberfläche: Testen, Aufbewahrung und Löschen
+## 3.1 Weboberfläche: Testen und Zielkopien löschen
 
 Das Add-on hat eine kleine Weboberfläche (Ingress-Panel **Backup Mirror** in
 der linken Seitenleiste, falls aktiviert, sonst Button **Öffnen** auf der
@@ -101,25 +103,15 @@ Add-on-Seite):
 - **Jetzt spiegeln** in einer Tabellenzeile – spiegelt genau dieses Backup
   sofort, auch wenn es bei der Erstinstallation als „alt“ eingestuft und
   ignoriert wurde, oder lädt es erneut hoch.
-- **Aufbewahrung:** Anzahl der Backups pro Ziel, die behalten werden, direkt
-  in der Weboberfläche ändern. Der Wert wird in der Add-on-Datenbank gespeichert
-  und überlebt Neustarts; `keep_last` in der Add-on-Konfiguration ist der
-  Startwert. Wird die Konfiguration später geändert, gilt wieder der dort
-  eingetragene Wert.
 - **Ziel löschen** bei einem Backup – löscht nur die Kopie auf dem jeweiligen
-  Ziel. Die lokale Home-Assistant-Sicherung bleibt erhalten.
-- **HA-Backup löschen** – löscht das Backup in Home Assistant selbst. Das kann
-  nicht rückgängig gemacht werden; Zielkopien bleiben bestehen und werden
-  danach als „nur Zielkopie“ weiter angezeigt, sodass sie einzeln gelöscht
-  werden können.
+  Ziel. Das lokale Home-Assistant-Backup bleibt erhalten.
 - Die Tabelle zeigt bis zu 200 Backups (neueste zuerst) mit Datum, Größe und
   dem Status pro Ziel (gespiegelt / ausstehend / Fehler / gelöscht) samt
   relativem Zielpfad und aktualisiert sich alle 4 Sekunden.
 
 Der Test-Button funktioniert nur, wenn mindestens ein Ziel konfiguriert ist;
 sonst erscheint ein Hinweis. Der manuelle Start wird wie ein normaler Upload
-behandelt: Fehlschläge werden mit Backoff wiederholt, und die Aufbewahrung
-(`keep_last`) gilt danach ebenfalls.
+behandelt: Fehlschläge werden mit Backoff wiederholt.
 
 ## 4. Konfiguration
 
@@ -133,7 +125,6 @@ Die Optionen im Überblick:
 | `delay_minutes` | `20` | Wartezeit nach Erkennung des fertigen Backups, bis der Upload beginnt. `0` = sofort. |
 | `poll_seconds` | `30` | Abstand, in dem die Backup-Liste beim Supervisor abgefragt wird. |
 | `chunk_size_mb` | `8` | Größe der Upload-Pakete in MiB. Für OpenCloud/TUS werden intern höchstens 8 MiB verwendet. |
-| `keep_last` | `10` | Pro Ziel werden die letzten N erfolgreich gespiegelten Backups behalten. `0` = alle behalten. Auch in der Weboberfläche einstellbar. |
 | `sync_existing` | `false` | `true`: Bereits vorhandene Backups werden (nach)gespiegelt. `false`: Nur neue Backups. |
 | `log_level` | `info` | `debug`, `info`, `warning` oder `error`. |
 
@@ -175,7 +166,6 @@ destinations:
 delay_minutes: 20
 poll_seconds: 30
 chunk_size_mb: 8
-keep_last: 10
 sync_existing: false
 log_level: info
 ```
@@ -205,7 +195,6 @@ destinations:
 delay_minutes: 20
 poll_seconds: 30
 chunk_size_mb: 8
-keep_last: 10
 sync_existing: false
 log_level: info
 ```
@@ -236,7 +225,6 @@ destinations:
 
 delay_minutes: 20
 chunk_size_mb: 8
-keep_last: 10
 sync_existing: false
 ```
 
@@ -397,23 +385,34 @@ eine einzelne `.tar`-Datei.
 4. Danach wird es nacheinander auf alle konfigurierten Ziele hochgeladen.
    Bricht ein Upload ab, wird er mit Backoff wiederholt; andere Ziele werden
    dadurch nicht blockiert.
-5. Nach einem erfolgreichen Upload wird die Retention angewendet: Pro Ziel
-   werden die neuesten `keep_last` erfolgreich gespiegelten Backups behalten.
-   Ältere, vom Add-on verwaltete Kopien auf diesem Ziel werden gelöscht.
-   Der Wert kann in der Weboberfläche geändert werden.
+5. Wird ein Backup in Home Assistant gelöscht (z. B. durch die automatische
+   Aufbewahrung von Home Assistant), entfernt das Add-on die zugehörigen
+   Kopien auf den konfigurierten Zielen. Vorher muss das Backup in zwei
+   aufeinanderfolgenden erfolgreichen Abfragen fehlen, damit ein kurzer
+   Aussetzer der Backup-Liste keine Kopien löscht.
 6. Temporäre Dateien werden nach dem Durchlauf entfernt.
 
-### Manuell löschen in der Weboberfläche
+### Löschen in der Weboberfläche
 
 - **Ziel löschen** entfernt nur die jeweilige Kopie auf dem externen Ziel.
   Das Home-Assistant-Backup bleibt erhalten. Die Kopie wird als „gelöscht“
-  markiert und zählt nicht mehr zur Aufbewahrung.
-- **HA-Backup löschen** entfernt das Backup in Home Assistant. Diese Aktion ist
-  endgültig. Bereits gespiegelte Zielkopien bleiben bestehen und erscheinen in
-  der Weboberfläche als „nur Zielkopie“, bis sie dort einzeln gelöscht werden.
+  markiert.
 - **Jetzt spiegeln** setzt die Zielkopien des Backups auf „ausstehend“ und
   lädt sie erneut hoch. Das ist praktisch zum Testen, nach einem manuellen
   Löschen oder nach Änderungen am Zielordner.
+
+### Löschungen aus Home Assistant spiegeln
+
+- Das Add-on hat keine eigene Aufbewahrungsanzahl. Es richtet sich nach Home
+  Assistant: Löscht Home Assistant ein Backup, wird die gespiegelte Kopie auf
+  den Zielen ebenfalls entfernt.
+- Das gilt für alle konfigurierten Ziele. Schlägt das Löschen auf einem Ziel
+  fehl, bleibt die Kopie als „nur Zielkopie“ in der Weboberfläche sichtbar
+  und kann dort erneut gelöscht werden.
+- Manuell auf dem Ziel abgelegte Dateien werden nicht angefasst.
+- Lokale Backups in Home Assistant werden vom Add-on nicht gelöscht.
+- Wird die Add-on-Zustandsdatenbank gelöscht, kann das Add-on alte externe
+  Kopien nicht mehr automatisch zuordnen.
 
 ### Erstinstallation und `sync_existing`
 
@@ -425,18 +424,9 @@ eine einzelne `.tar`-Datei.
 - Wird `sync_existing` später von `false` auf `true` gestellt, werden die
   bisher ignorierten vorhandenen Backups nachgeholt.
 
-### Retention
-
-- `keep_last` gilt **pro Ziel** und kann in der Weboberfläche oder in der
-  Add-on-Konfiguration gesetzt werden.
-- Es zählt nur, was das Add-on erfolgreich gespiegelt und in seiner
-  Zustandsdatenbank vermerkt hat.
-- Manuell auf dem Ziel abgelegte Dateien werden nicht angefasst.
+- Das Add-on hat keine eigene Aufbewahrungsanzahl (`keep_last`). Löscht Home
+  Assistant ein Backup, wird die gespiegelte Kopie auf den Zielen entfernt.
 - Lokale Backups in Home Assistant werden nicht gelöscht.
-- Wird die Add-on-Zustandsdatenbank gelöscht, kann das Add-on alte externe
-  Kopien nicht mehr automatisch zuordnen. Sie werden dann nicht mehr
-  automatisch aufgeräumt.
-- `keep_last: 0` deaktiviert die automatische Aufräumfunktion.
 
 ## 9. Fehlersuche
 
@@ -460,9 +450,8 @@ temporär `log_level: debug` setzen.
 
 - Das Add-on benötigt nur die Supervisor-Rolle `backup`; es erhält keinen
   Zugriff auf Home-Assistant-Benutzerkonten. Über die Supervisor-API darf es
-  Backups lesen, herunterladen und löschen.
-- Das Löschen eines HA-Backups in der Weboberfläche ist endgültig. Vorher
-  prüfen, ob eine Zielkopie vorhanden ist.
+  Backups lesen und herunterladen. Es löscht keine Backups in Home Assistant,
+  sondern nur die gespiegelten Kopien auf den Zielen.
 - Zugangsdaten stehen in der Add-on-Konfiguration. Home Assistant speichert
   sie in `/data/options.json`. Die Home-Assistant-Instanz und ihre Backups
   entsprechend schützen.

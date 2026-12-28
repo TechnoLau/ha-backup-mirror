@@ -1,4 +1,4 @@
-"""Small web UI with manual mirror, retention and delete actions via HA ingress."""
+"""Small web UI with manual mirror and remote-copy deletion via HA ingress."""
 
 from __future__ import annotations
 
@@ -9,8 +9,6 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlsplit
-
-from .errors import SupervisorError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,7 +43,6 @@ PAGE = """<!doctype html>
   .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .badge { display: inline-block; margin-top: 4px; padding: 1px 6px; border-radius: 4px; background: #fff3cd; color: #7a5600; font-size: .75rem; }
   code { background: #eef1f6; padding: 1px 5px; border-radius: 4px; }
-  input[type=number] { width: 100px; padding: 8px; border: 1px solid #cfd8e3; border-radius: 8px; font-size: .95rem; margin-right: 8px; }
 </style>
 </head>
 <body>
@@ -61,20 +58,12 @@ PAGE = """<!doctype html>
   </div>
 
   <div class="card">
-    <h2>Aufbewahrung</h2>
-    <label for="keepLast">Backups pro Ziel behalten:</label>
-    <input id="keepLast" type="number" min="0" max="1000" step="1">
-    <button onclick="saveKeepLast()">Speichern</button>
-    <div class="hint">0 = alle behalten. Gilt für jedes Ziel. Ältere, vom Add-on gespiegelte Kopien werden auf den Zielen gelöscht. Home-Assistant-Backups werden dadurch nicht gelöscht.</div>
-  </div>
-
-  <div class="card">
     <table>
       <thead><tr><th>Backup</th><th>Datum</th><th>Größe</th><th>Status</th><th>Aktionen</th></tr></thead>
       <tbody id="rows"><tr><td colspan="5">Lade ...</td></tr></tbody>
     </table>
   </div>
-  <div class="hint">Status wird alle 4 Sekunden aktualisiert. „HA-Backup löschen“ entfernt das Backup aus Home Assistant; Zielkopien bleiben bestehen und können einzeln gelöscht werden.</div>
+  <div class="hint">Status wird alle 4 Sekunden aktualisiert. „Ziel löschen“ entfernt nur die Kopie auf dem jeweiligen Ziel. Wenn Home Assistant ein Backup löscht, entfernt das Add-on die gespiegelten Kopien automatisch nach kurzer Bestätigung.</div>
 </main>
 <script>
 const fmt = (iso) => { if (!iso) return '–'; const d = new Date(iso); return d.toLocaleString('de-DE'); };
@@ -106,30 +95,6 @@ async function deleteRemote(slug, key, destName, button) {
   } catch (e) { showMessage('Fehler: ' + e.message); }
   finally { if (button) button.disabled = false; }
 }
-async function deleteSource(slug, name, button) {
-  if (!confirm('Backup „' + name + '“ wirklich aus Home Assistant löschen? Das kann nicht rückgängig gemacht werden. Zielkopien bleiben bestehen.')) return;
-  if (button) button.disabled = true;
-  try {
-    await postJson('api/delete-source', { slug: slug });
-    showMessage('Löschanfrage für Home-Assistant-Backup gesendet.');
-    setTimeout(refresh, 600);
-  } catch (e) { showMessage('Fehler: ' + e.message); }
-  finally { if (button) button.disabled = false; }
-}
-async function saveKeepLast() {
-  const input = document.getElementById('keepLast');
-  const value = Number(input.value);
-  if (!Number.isInteger(value) || value < 0 || value > 1000) {
-    showMessage('Bitte eine ganze Zahl zwischen 0 und 1000 eingeben.');
-    return;
-  }
-  try {
-    const data = await postJson('api/settings', { keep_last: value });
-    showMessage('Aufbewahrung gespeichert: ' + data.keep_last + ' Kopien pro Ziel.');
-    input.blur();
-    refresh();
-  } catch (e) { showMessage('Fehler: ' + e.message); }
-}
 function statusCell(item) {
   if (!item.deliveries.length) {
     return item.eligible ? '<span class="pending">eingeplant ' + (item.due_at ? fmt(item.due_at) : '') + '</span>' : '<span class="muted">nicht für Spiegelung vorgemerkt</span>';
@@ -156,19 +121,15 @@ async function refresh() {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const s = await res.json();
     document.getElementById('status').textContent = (s.error ? 'Fehler: ' + s.error + ' · ' : '') + s.destinations.length + ' Ziel(e): ' + s.destinations.map(d => d.name).join(', ') + (s.destinations.length ? '' : ' (noch keines konfiguriert)');
-    const input = document.getElementById('keepLast');
-    if (document.activeElement !== input) input.value = s.keep_last;
     const rows = document.getElementById('rows');
     if (!s.backups.length) { rows.innerHTML = '<tr><td colspan="5">Keine Backups gefunden</td></tr>'; return; }
     rows.innerHTML = s.backups.map(item => {
-      const sourceGone = item.source_missing;
-      const actions = sourceGone ? '' :
+      const actions = item.source_missing ? '' :
         '<div class="actions">' +
         '<button class="secondary" data-action="mirror" data-slug="' + escapeHtml(item.slug) + '">Jetzt spiegeln</button>' +
-        '<button class="danger" data-action="delete-source" data-slug="' + escapeHtml(item.slug) + '" data-name="' + escapeHtml(item.name) + '">HA-Backup löschen</button>' +
         '</div>';
       return '<tr>' +
-        '<td><strong>' + escapeHtml(item.name) + '</strong><br><code>' + escapeHtml(item.slug) + '</code>' + (sourceGone ? '<br><span class="badge">nur Zielkopie</span>' : '') + '</td>' +
+        '<td><strong>' + escapeHtml(item.name) + '</strong><br><code>' + escapeHtml(item.slug) + '</code>' + (item.source_missing ? '<br><span class="badge">nur Zielkopie</span>' : '') + '</td>' +
         '<td>' + escapeHtml(fmt(item.date)) + '</td>' +
         '<td>' + (item.size_mb != null ? escapeHtml(String(item.size_mb)) + ' MB' : '–') + '</td>' +
         '<td>' + statusCell(item) + '</td>' +
@@ -186,7 +147,6 @@ document.getElementById('rows').addEventListener('click', (event) => {
   const slug = button.dataset.slug;
   if (action === 'mirror') mirror(slug, button);
   else if (action === 'delete-remote') deleteRemote(slug, button.dataset.key, button.dataset.dest, button);
-  else if (action === 'delete-source') deleteSource(slug, button.dataset.name, button);
 });
 document.getElementById('newest').addEventListener('click', (event) => mirror(null, event.currentTarget));
 setInterval(refresh, 4000);
@@ -289,7 +249,6 @@ def build_state(service: Any) -> dict[str, Any]:
     return {
         "now": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "error": error,
-        "keep_last": service.keep_last,
         "destinations": [
             {"key": dest.key, "name": dest.name} for dest in service.destinations.values()
         ],
@@ -361,8 +320,6 @@ class _Handler(BaseHTTPRequestHandler):
         handlers = {
             "/api/mirror": self._post_mirror,
             "/api/delete-remote": self._post_delete_remote,
-            "/api/delete-source": self._post_delete_source,
-            "/api/settings": self._post_settings,
         }
         handler = handlers.get(path)
         if handler is None:
@@ -419,39 +376,6 @@ class _Handler(BaseHTTPRequestHandler):
         service.enqueue_delete_remote(slug, destination_key)
         _LOGGER.info("Manuelles Löschen einer Zielkopie angefordert: %s / %s", slug, destination_key)
         self._json(202, {"queued": True})
-
-    def _post_delete_source(self, payload: dict[str, Any]) -> None:
-        slug = payload.get("slug")
-        if not isinstance(slug, str) or not slug:
-            self._json(400, {"error": "Ungültige Backup-ID"})
-            return
-        service = self.service
-        try:
-            backups = service.source.list_backups()
-        except Exception as err:  # noqa: BLE001 - shown in the UI
-            self._json(502, {"error": str(err)})
-            return
-        if not any(info.slug == slug for info in backups):
-            self._json(404, {"error": "Backup existiert nicht (mehr)"})
-            return
-        service.enqueue_delete_source(slug)
-        _LOGGER.info("Manuelles Löschen eines HA-Backups angefordert: %s", slug)
-        self._json(202, {"queued": True})
-
-    def _post_settings(self, payload: dict[str, Any]) -> None:
-        value = payload.get("keep_last")
-        if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > 1000:
-            self._json(400, {"error": "keep_last muss eine ganze Zahl zwischen 0 und 1000 sein"})
-            return
-        try:
-            self.service.set_keep_last(value)
-        except SupervisorError as err:
-            self._json(502, {"error": str(err)})
-            return
-        except Exception as err:  # noqa: BLE001 - shown in the UI
-            self._json(502, {"error": str(err)})
-            return
-        self._json(200, {"keep_last": value})
 
 
 class ControlServer:

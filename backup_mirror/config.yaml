@@ -1,10 +1,10 @@
 name: "Backup Mirror"
-version: "0.3.2"
+version: "0.4.0"
 slug: "backup_mirror"
 description: >-
   Kopiert fertige Home-Assistant-Backups automatisch 20 Minuten nach dem Backup
-  gestückelt auf WebDAV-/OpenCloud-Server und Google Drive. Alte Kopien können
-  automatisch aufgeräumt werden.
+  gestückelt auf WebDAV-/OpenCloud-Server und Google Drive. Löscht Home
+  Assistant alte Backups, werden die gespiegelten Kopien ebenfalls entfernt.
 arch:
   - aarch64
   - amd64
@@ -25,7 +25,6 @@ options:
   delay_minutes: 20
   poll_seconds: 30
   chunk_size_mb: 8
-  keep_last: 10
   sync_existing: false
   log_level: info
 schema:
@@ -43,6 +42,5 @@ schema:
   delay_minutes: int(0,1440)
   poll_seconds: int(10,3600)
   chunk_size_mb: int(1,64)
-  keep_last: int(0,1000)
   sync_existing: bool
   log_level: list(debug|info|warning|error)

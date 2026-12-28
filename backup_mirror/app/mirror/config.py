@@ -15,7 +15,6 @@ DEFAULT_FOLDER = "backups"
 DEFAULT_DELAY_MINUTES = 20
 DEFAULT_POLL_SECONDS = 30
 DEFAULT_CHUNK_SIZE_MB = 8
-DEFAULT_KEEP_LAST = 10
 DEFAULT_LOG_LEVEL = "info"
 
 
@@ -135,7 +134,6 @@ class AppConfig:
     delay_minutes: int = DEFAULT_DELAY_MINUTES
     poll_seconds: int = DEFAULT_POLL_SECONDS
     chunk_size_mb: int = DEFAULT_CHUNK_SIZE_MB
-    keep_last: int = DEFAULT_KEEP_LAST
     sync_existing: bool = False
     log_level: str = DEFAULT_LOG_LEVEL
 
@@ -175,7 +173,6 @@ def config_from_dict(data: dict[str, Any]) -> AppConfig:
     delay_minutes = _as_int(data, "delay_minutes", DEFAULT_DELAY_MINUTES, 0, 1440)
     poll_seconds = _as_int(data, "poll_seconds", DEFAULT_POLL_SECONDS, 10, 3600)
     chunk_size_mb = _as_int(data, "chunk_size_mb", DEFAULT_CHUNK_SIZE_MB, 1, 64)
-    keep_last = _as_int(data, "keep_last", DEFAULT_KEEP_LAST, 0, 1000)
     sync_existing = _as_bool(data, "sync_existing", False)
     log_level = data.get("log_level", DEFAULT_LOG_LEVEL)
     if log_level not in ("debug", "info", "warning", "error"):
@@ -236,7 +233,6 @@ def config_from_dict(data: dict[str, Any]) -> AppConfig:
         delay_minutes=delay_minutes,
         poll_seconds=poll_seconds,
         chunk_size_mb=chunk_size_mb,
-        keep_last=keep_last,
         sync_existing=sync_existing,
         log_level=log_level,
     )
